@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Tauri 설치 파일에서 쓰는 문구. 빠진 항목은 Tauri가 영어 기본값으로 채운다 -->
+<WixLocalization Culture="ko-kr" Codepage="949" xmlns="http://schemas.microsoft.com/wix/2006/localization">
+  <String Id="TauriLanguage">1042</String>
+  <String Id="TauriCodepage">949</String>
+  <String Id="LaunchApp">Orvit Protocol 실행</String>
+  <String Id="DowngradeErrorMessage">더 최신 버전의 Orvit Protocol이 이미 설치되어 있습니다.</String>
+  <String Id="PathEnvVarFeature">설치 폴더를 PATH 환경 변수에 추가해서 어디서든 orvit 명령을 쓸 수 있게 합니다.</String>
+  <String Id="InstallAppFeature">Orvit Protocol을 설치합니다.</String>
+  <String Id="DesktopShortcut">바탕 화면에 바로 가기 만들기</String>
+</WixLocalization>

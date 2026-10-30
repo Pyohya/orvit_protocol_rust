@@ -21,6 +21,7 @@
     "publisher": "Orvit",
     "copyright": "© 2026 Orvit",
     "shortDescription": "모션캡처 데이터를 VMC로 보내는 프로그램",
+    "licenseFile": "../../assets/installer/EULA.rtf",
     "resources": {
       "../../models/RAYNOS-chan-1.0.4-Studio.json": "models/RAYNOS-chan-1.0.4-Studio.json",
       "../../sdk/chingmu/CMVrpn.dll": "sdk/chingmu/CMVrpn.dll",
@@ -29,7 +30,10 @@
     "windows": {
       "webviewInstallMode": { "type": "downloadBootstrapper" },
       "wix": {
-        "language": ["ko-KR"]
+        "language": { "ko-KR": { "localePath": "../../assets/installer/ko-KR.wxl" } },
+        "template": "../../assets/installer/main.wxs",
+        "bannerPath": "../../assets/installer/banner.bmp",
+        "dialogImagePath": "../../assets/installer/dialog.bmp"
       }
     }
   }

@@ -108,4 +108,4 @@ cargo build --release
 
 ## License
 
-Proprietary
+Proprietary. 사용 조건은 [EULA](docs/legal/EULA.md)에 있고, 설치할 때도 같은 내용이 나옵니다.
