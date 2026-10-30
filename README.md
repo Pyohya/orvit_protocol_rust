@@ -6,7 +6,7 @@
 
 <p align="center">
   <img src="docs/images/badges/rust.svg" alt="Rust 1.85+">
-  <img src="docs/images/badges/version.svg" alt="version 1.0.0">
+  <img src="docs/images/badges/version.svg" alt="version 1.0.1">
   <img src="docs/images/badges/windows.svg" alt="Windows 10 | 11">
   <img src="docs/images/badges/vmc.svg" alt="VMC Protocol">
 </p>

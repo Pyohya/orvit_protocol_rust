@@ -11,9 +11,6 @@ use crate::net;
 
 /// Neon Auth (Better Auth). 공개 주소라 앱에 들어가도 된다
 const AUTH_URL: &str = "https://ep-steep-night-aoprcgna.neonauth.c-2.ap-southeast-1.aws.neon.tech/neondb/auth";
-/// Neon Auth는 로그인과 가입에 허용된 Origin 헤더를 요구한다. 지금 프로젝트는 localhost만 허용한다.
-/// 출시 전에 Neon 콘솔(Auth > Domains)에 우리 도메인을 넣고 여기를 그 주소로 바꾼다.
-const AUTH_ORIGIN: &str = "http://localhost";
 /// 홈페이지. 라이선스 API는 그 아래 /api, 비밀번호 찾기와 웹 계정 화면도 여기에 있다.
 /// 디버그 빌드는 홈페이지 개발 서버(npm run dev). 도메인을 바꾸면 ORVIT_SITE를 넣고 빌드한다
 pub const SITE_URL: &str = match option_env!("ORVIT_SITE") {
@@ -21,6 +18,9 @@ pub const SITE_URL: &str = match option_env!("ORVIT_SITE") {
     None if cfg!(debug_assertions) => "http://localhost:4321",
     None => "https://orvit-protocol-web.vercel.app",
 };
+/// Neon Auth는 로그인과 가입에 허용된 Origin 헤더를 요구한다. 허용 목록(Neon 콘솔 Auth > Domains)에는
+/// localhost와 홈페이지 주소가 있다. 도메인을 바꾸면 거기에도 넣어야 한다
+const AUTH_ORIGIN: &str = if cfg!(debug_assertions) { "http://localhost" } else { SITE_URL };
 const TIMEOUT: Duration = Duration::from_secs(15);
 const VERSION: &str = env!("CARGO_PKG_VERSION");
 
