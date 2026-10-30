@@ -5,10 +5,10 @@
 <h1 align="center">Orvit Protocol</h1>
 
 <p align="center">
-  <img src="https://img.shields.io/badge/Rust-1.85%2B-DEA584?style=for-the-badge&logo=rust&logoColor=white" alt="Rust 1.85+">
-  <img src="https://img.shields.io/badge/version-1.0.0-5E6AD2?style=for-the-badge" alt="version 1.0.0">
-  <img src="https://img.shields.io/badge/Windows-10%20%7C%2011-0078D4?style=for-the-badge" alt="Windows 10 | 11">
-  <img src="https://img.shields.io/badge/VMC-Protocol-26A544?style=for-the-badge" alt="VMC Protocol">
+  <img src="docs/images/badges/rust.svg" alt="Rust 1.85+">
+  <img src="docs/images/badges/version.svg" alt="version 1.0.0">
+  <img src="docs/images/badges/windows.svg" alt="Windows 10 | 11">
+  <img src="docs/images/badges/vmc.svg" alt="VMC Protocol">
 </p>
 
 모션캡처 장비에서 받은 데이터를 VMC 프로토콜로 보내주는 Windows 프로그램입니다.
