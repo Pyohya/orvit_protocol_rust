@@ -195,7 +195,9 @@ pub fn import(dir: &Path) -> Imported {
             }
         }
         if backends.get("manus").and_then(|x| b(x, "enabled")) == Some(true) {
-            out.notes.push("Manus gloves were enabled; Manus is not supported yet (it never produced output in the old app either).".into());
+            out.notes.push(
+                "Manus 장갑이 켜져 있었어요. Manus는 아직 지원하지 않아요 (예전 앱에서도 출력된 적이 없어요).".into(),
+            );
         }
     }
 
@@ -320,7 +322,7 @@ pub fn import(dir: &Path) -> Imported {
     for path in scene_files {
         let Ok(text) = std::fs::read_to_string(&path) else { continue };
         let Ok(v) = serde_json::from_str::<Value>(text.strip_prefix('\u{feff}').unwrap_or(&text)) else {
-            out.notes.push(format!("{}: unreadable, skipped", path.display()));
+            out.notes.push(format!("{}: 읽을 수 없어서 건너뛰었어요", path.display()));
             continue;
         };
         let name = path.file_stem().map(|s| s.to_string_lossy().into_owned()).unwrap_or_default();
@@ -361,7 +363,7 @@ fn import_scene(name: &str, v: &Value, models: &mut Vec<(String, String)>, notes
         if let Some(body) = opt_id("body") {
             match decode_body_id(body) {
                 Some((backend, subject)) => a.body = Some(BodySource { backend, id: subject, name: String::new() }),
-                None => notes.push(format!("{name}/actor {id}: body source {body} is not supported, skipped")),
+                None => notes.push(format!("{name}/액터 {id}: 몸 입력 {body}은(는) 지원하지 않아서 건너뛰었어요")),
             }
         }
         a.face = opt_id("face").filter(|x| *x >= 0).map(|x| x as u32);

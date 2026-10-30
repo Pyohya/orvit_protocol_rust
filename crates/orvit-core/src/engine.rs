@@ -41,8 +41,9 @@ pub enum Command {
     },
     /// User-facing output switch.
     SetPaused(bool),
-    /// Set while a take plays back, so live data doesn't fight it.
-    SetPlaybackActive(bool),
+    /// Where a playing take sends to (`None` = nothing plays). Actors with an output in
+    /// that list stop sending live data so the two don't fight; the rest stay live.
+    SetPlayback(Option<Vec<SocketAddr>>),
     StartRecording(RecordRequest),
     StopRecording(Option<Sender<SessionResult>>),
     Shutdown,
@@ -142,12 +143,15 @@ struct ActorRt {
     last_face_send: Option<Instant>,
     frames_sent: u64,
     last_vrchat: Option<Instant>,
+    /// A take is playing to one of `targets`.
+    on_playback: bool,
 }
 
 impl ActorRt {
     fn new(cfg: Actor) -> Self {
         Self {
             cfg,
+            on_playback: false,
             targets: Vec::new(),
             model: None,
             body: None,
@@ -237,7 +241,9 @@ struct Engine {
     subject_rates: HashMap<SubjectId, Rate>,
     face_rates: HashMap<u32, Rate>,
     paused: bool,
-    playback_active: bool,
+    playback: Option<Vec<SocketAddr>>,
+    /// The take also sends to a prop output.
+    props_on_playback: bool,
     rec: Option<RecordingRt>,
     start: Instant,
     telemetry: Arc<RwLock<Telemetry>>,
@@ -271,7 +277,8 @@ impl Engine {
             subject_rates: HashMap::new(),
             face_rates: HashMap::new(),
             paused: false,
-            playback_active: false,
+            playback: None,
+            props_on_playback: false,
             rec: None,
             start: Instant::now(),
             telemetry,
@@ -345,7 +352,7 @@ impl Engine {
         let m = match FingerModel::load(&path) {
             Ok(m) => Some(Arc::new(m)),
             Err(e) => {
-                tracing::warn!("finger model {}: {e}", path.display());
+                tracing::warn!("손가락 모델 {}을(를) 읽지 못했어요: {e}", path.display());
                 None
             }
         };
@@ -377,7 +384,9 @@ impl Engine {
                 match self.target(o.host.as_deref(), o.port) {
                     Some(t) if !targets.contains(&t) => targets.push(t),
                     Some(_) => {}
-                    None => tracing::warn!(actor = cfg.id, host = ?o.host, port = o.port, "output target unresolved"),
+                    None => {
+                        tracing::warn!(actor = cfg.id, host = ?o.host, port = o.port, "출력 대상 주소를 찾지 못했어요")
+                    }
                 }
             }
             rt.targets = targets;
@@ -408,10 +417,20 @@ impl Engine {
         self.vrchat_target = if vr.enabled { self.target(Some(&vr.host), vr.port) } else { None };
 
         self.rebuild_routes();
+        self.mark_playback();
         if let Some(rec) = &mut self.rec {
             // Actors removed mid-recording stop receiving frames; others keep going.
             rec.slots.retain(|s| scene.actor(s.actor_id).is_some());
         }
+    }
+
+    fn mark_playback(&mut self) {
+        let busy = self.playback.as_deref().unwrap_or_default();
+        let hit = |targets: &[SocketAddr]| targets.iter().any(|t| busy.contains(t));
+        for a in &mut self.actors {
+            a.on_playback = hit(&a.targets);
+        }
+        self.props_on_playback = hit(&self.prop_targets);
     }
 
     fn rebuild_routes(&mut self) {
@@ -452,7 +471,10 @@ impl Engine {
         match cmd {
             Command::Configure { settings, scene, hosts } => self.configure(settings, scene, hosts),
             Command::SetPaused(p) => self.paused = p,
-            Command::SetPlaybackActive(p) => self.playback_active = p,
+            Command::SetPlayback(p) => {
+                self.playback = p;
+                self.mark_playback();
+            }
             Command::StartRecording(req) => self.start_recording(req),
             Command::StopRecording(reply) => {
                 let res = self.stop_recording();
@@ -469,7 +491,7 @@ impl Engine {
     // -----------------------------------------------------------------------------------
 
     fn live(&self) -> bool {
-        !self.paused && !self.playback_active
+        !self.paused
     }
 
     fn on_event(&mut self, ev: SourceEvent) {
@@ -483,7 +505,16 @@ impl Engine {
                 if changed {
                     match &state {
                         LinkState::Error(e) => tracing::warn!(source, "{e} {detail}"),
-                        s => tracing::info!(source, "{s:?} {detail}"),
+                        s => {
+                            let s = match s {
+                                LinkState::Stopped => "멈춤",
+                                LinkState::Connecting => "연결 중",
+                                LinkState::Connected => "연결됨",
+                                LinkState::Retrying => "다시 시도 중",
+                                LinkState::Error(_) => "오류",
+                            };
+                            tracing::info!(source, "{s} {detail}")
+                        }
                     }
                     let since = Instant::now();
                     self.sources.insert(source, SourceStatus { state, detail, since });
@@ -540,7 +571,7 @@ impl Engine {
             a.body = Some(out);
             a.body_at = Some(at);
 
-            if !live || a.targets.is_empty() {
+            if !live || a.on_playback || a.targets.is_empty() {
                 continue;
             }
             if let (Some(gap), Some(last)) = (min_gap, a.last_body_send)
@@ -611,7 +642,7 @@ impl Engine {
             hs.at = Some(at);
             hs.rate.tick(at);
 
-            if !live || a.targets.is_empty() || mask == 0 {
+            if !live || a.on_playback || a.targets.is_empty() || mask == 0 {
                 continue;
             }
             let targets = &a.targets;
@@ -651,7 +682,7 @@ impl Engine {
             a.face_at = Some(at);
             a.face_rate.tick(at);
 
-            if !live || a.targets.is_empty() {
+            if !live || a.on_playback || a.targets.is_empty() {
                 continue;
             }
             if let (Some(gap), Some(last)) = (min_gap, a.last_face_send)
@@ -676,7 +707,7 @@ impl Engine {
     fn on_prop(&mut self, source: PropSourceId, sample: PropSample, at: Instant) {
         let Some(routes) = self.prop_routes.get(&source).cloned() else { return };
         let mirror = self.settings.output.mirror;
-        let live = self.live();
+        let live = self.live() && !self.props_on_playback;
         for i in routes {
             let mut t = Transform::new(sample.pos, sample.rot);
             if mirror {
@@ -704,7 +735,7 @@ impl Engine {
         if !self.live() {
             return;
         }
-        let Some(a) = self.actors.iter_mut().find(|a| a.cfg.id == actor_id) else { return };
+        let Some(a) = self.actors.iter_mut().find(|a| a.cfg.id == actor_id && !a.on_playback) else { return };
         if a.last_vrchat.is_some_and(|t| now.duration_since(t) < Duration::from_micros(16_000)) {
             return;
         }
@@ -754,7 +785,7 @@ impl Engine {
 
     fn start_recording(&mut self, req: RecordRequest) {
         if self.rec.is_some() {
-            tracing::warn!("recording already running");
+            tracing::warn!("이미 녹화 중이에요");
             return;
         }
         let root = req.root.clone().unwrap_or_else(|| self.paths.recordings_dir.clone());
@@ -765,7 +796,7 @@ impl Engine {
         };
         let folder = unique_take_folder(&root, &name);
         if let Err(e) = std::fs::create_dir_all(&folder) {
-            tracing::error!("recording folder {}: {e}", folder.display());
+            tracing::error!("녹화 폴더 {}을(를) 만들지 못했어요: {e}", folder.display());
             return;
         }
         let ids: Vec<u32> = if req.actors.is_empty() {
@@ -777,7 +808,7 @@ impl Engine {
         let fps = if req.fps > 0.0 { req.fps.clamp(1.0, 240.0) } else { 60.0 };
         let interval = Duration::from_secs_f64(1.0 / fps as f64);
         let writer = WriterThread::spawn(folder.clone(), self.scene.name.clone());
-        tracing::info!("recording '{}' → {} ({} actors @ {fps} fps)", name, folder.display(), ids.len());
+        tracing::info!("녹화를 시작했어요: '{}' -> {} (액터 {}명, {fps} fps)", name, folder.display(), ids.len());
         self.rec = Some(RecordingRt {
             writer,
             name,
@@ -810,9 +841,9 @@ impl Engine {
         let _ = rec.writer.tx.send(WriterMsg::Finish { duration_ms: duration });
         let res = rec.writer.join();
         for e in &res.errors {
-            tracing::error!("recording: {e}");
+            tracing::error!("녹화 오류: {e}");
         }
-        tracing::info!("recording '{}' saved: {} files in {}", rec.name, res.files.len(), res.folder.display());
+        tracing::info!("녹화 '{}'을(를) 저장했어요: 파일 {}개, {}", rec.name, res.files.len(), res.folder.display());
         Some(res)
     }
 
@@ -861,7 +892,7 @@ impl Engine {
                 let props = rec.tracks & TRACK_PROPS != 0 && !self.props.is_empty() && slot_idx == 0;
                 if bones.is_empty() && fingers.is_empty() && !face && !props {
                     slot.state = SlotState::Skipped;
-                    tracing::warn!(actor = a.cfg.id, "nothing to record for this actor");
+                    tracing::warn!(actor = a.cfg.id, "이 액터는 녹화할 데이터가 없어요");
                     continue;
                 }
                 let header = OrvHeader {
@@ -952,8 +983,8 @@ impl Engine {
                 props: rec.props.clone(),
             };
             if rec.writer.tx.try_send(msg).is_err() && rec.error.is_none() {
-                rec.error = Some("disk is too slow: frames dropped".into());
-                tracing::warn!("recording writer queue full; frames dropped");
+                rec.error = Some("디스크가 느려서 프레임을 버렸어요".into());
+                tracing::warn!("녹화 저장 대기열이 가득 차서 프레임을 버렸어요");
             }
             rec.frames += 1;
         }
@@ -996,6 +1027,7 @@ impl Engine {
                 face: a.face,
                 targets: a.targets.iter().map(|t| t.to_string()).collect(),
                 frames_sent: a.frames_sent,
+                on_playback: a.on_playback,
             })
             .collect();
         let gloves = self
@@ -1043,7 +1075,7 @@ impl Engine {
             send_errors: stats.errors,
             last_send_error: stats.last_error.clone(),
             output_paused: self.paused,
-            playback_active: self.playback_active,
+            playback_active: self.playback.is_some(),
             recording,
             face_hz: self.face_rates.iter().map(|(k, r)| (*k, r.hz(now))).collect(),
             subject_hz: self.subject_rates.iter().map(|(k, r)| ((k.backend, k.id), r.hz(now))).collect(),
@@ -1260,6 +1292,47 @@ mod tests {
             .unwrap();
         let mut buf = [0u8; 64];
         assert!(a.recv(&mut buf).is_err());
+        e.shutdown();
+    }
+
+    /// A take playing to one actor's port must not freeze the other actors.
+    #[test]
+    fn playback_holds_only_the_actor_it_plays_to() {
+        let (a, pa) = listener();
+        let (b, pb) = listener();
+        a.set_read_timeout(Some(Duration::from_millis(300))).unwrap();
+        let mut scene = Scene::default();
+        for (id, port) in [(0, pa), (1, pb)] {
+            scene.actors.push(Actor {
+                id,
+                body: Some(BodySource { backend: Backend::Vicon, id, name: String::new() }),
+                outputs: vec![OutputTarget::port(port)],
+                ..Default::default()
+            });
+        }
+        let (e, _dir) = engine_with(scene, Settings::default());
+        e.send(Command::SetPlayback(Some(vec![SocketAddr::from(([127, 0, 0, 1], pa))])));
+        let ev = e.events();
+        let send = |id| {
+            ev.send(SourceEvent::Body {
+                subject: SubjectId { backend: Backend::Vicon, id },
+                pose: Box::new(test_pose()),
+                at: Instant::now(),
+            })
+            .unwrap()
+        };
+        send(0);
+        send(1);
+        assert!(!recv_addresses(&b, "/VMC/Ext/Bone/Pos").is_empty(), "actor 1 stays live");
+        let mut buf = [0u8; 64];
+        assert!(a.recv(&mut buf).is_err(), "actor 0 is held for the take");
+
+        e.send(Command::SetPlayback(None));
+        send(0);
+        assert!(!recv_addresses(&a, "/VMC/Ext/Bone/Pos").is_empty(), "actor 0 is live again");
+        let tel = e.telemetry();
+        std::thread::sleep(TELEMETRY_INTERVAL * 2);
+        assert!(!tel.read().playback_active);
         e.shutdown();
     }
 

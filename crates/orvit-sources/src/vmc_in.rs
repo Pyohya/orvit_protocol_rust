@@ -47,7 +47,7 @@ fn run(ctx: Ctx, l: VmcInListener) {
             return;
         }
     };
-    ctx.status(LinkState::Connected, format!("{} on UDP {}", l.name, l.port));
+    ctx.status(LinkState::Connected, format!("{}: UDP {}에서 받는 중", l.name, l.port));
     let subject = SubjectId { backend: Backend::VmcIn, id: l.id };
     let device = face_device_id(l.id);
 
@@ -86,17 +86,17 @@ fn run(ctx: Ctx, l: VmcInListener) {
                     pending_face = false;
                 } else if last_seen.is_some_and(|t| t.elapsed() > Duration::from_secs(3)) {
                     last_seen = None;
-                    ctx.status(LinkState::Connecting, format!("{}: no data", l.name));
+                    ctx.status(LinkState::Connecting, format!("{}: 데이터 없음", l.name));
                 }
                 continue;
             }
             Recv::Fatal(e) => {
-                ctx.status(LinkState::Error(format!("receive failed: {e}")), l.name.clone());
+                ctx.status(LinkState::Error(format!("받기 실패: {e}")), l.name.clone());
                 return;
             }
         };
         if last_seen.is_none() {
-            ctx.status(LinkState::Connected, format!("{}: receiving", l.name));
+            ctx.status(LinkState::Connected, format!("{}: 받는 중", l.name));
         }
         last_seen = Some(Instant::now());
 

@@ -106,11 +106,11 @@ pub struct OrvTake {
 pub enum OrvError {
     #[error("{0}")]
     Io(#[from] io::Error),
-    #[error("not an .orv file")]
+    #[error(".orv 파일이 아니에요")]
     BadMagic,
-    #[error("corrupt header: {0}")]
+    #[error("헤더가 깨졌어요: {0}")]
     Header(String),
-    #[error("recording exceeds the 4 GB format limit")]
+    #[error("녹화가 형식 한도(4 GB)를 넘었어요")]
     TooLarge,
 }
 
@@ -194,7 +194,7 @@ impl OrvTake {
         }
         let hlen = u32::from_be_bytes(bytes[4..8].try_into().unwrap());
         if hlen == 0 || hlen > MAX_HEADER_LEN || 8 + hlen as usize > bytes.len() {
-            return Err(OrvError::Header(format!("header length {hlen}")));
+            return Err(OrvError::Header(format!("헤더 길이 {hlen}")));
         }
         let hbytes = &bytes[8..8 + hlen as usize];
         let end = hbytes.iter().position(|&b| b == 0).unwrap_or(hbytes.len());

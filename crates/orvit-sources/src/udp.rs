@@ -46,9 +46,9 @@ pub fn recv(sock: &UdpSocket, buf: &mut [u8]) -> Recv {
 /// Human-readable explanation for common bind failures.
 pub fn bind_hint(e: &io::Error, port: u16) -> String {
     match e.kind() {
-        io::ErrorKind::AddrInUse => format!("port {port} is already in use by another program"),
-        io::ErrorKind::PermissionDenied => format!("port {port}: access denied (firewall or reserved port)"),
-        _ => format!("port {port}: {e}"),
+        io::ErrorKind::AddrInUse => format!("포트 {port}을(를) 다른 프로그램이 쓰고 있어요"),
+        io::ErrorKind::PermissionDenied => format!("포트 {port}: 접근이 거부됐어요 (방화벽이나 예약된 포트)"),
+        _ => format!("포트 {port}: {e}"),
     }
 }
 

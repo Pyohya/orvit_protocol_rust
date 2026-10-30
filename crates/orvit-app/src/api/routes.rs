@@ -706,6 +706,7 @@ fn metrics(ctx: &Ctx, _: &Req) -> R {
             json!({
                 "id": a.id, "name": a.name, "enabled": a.enabled, "body_hz": a.body_hz, "face_hz": a.face_hz,
                 "hand_hz": a.hand_hz, "body_age_ms": a.body_age_ms, "frames_sent": a.frames_sent,
+                "on_playback": a.on_playback,
             })
         })
         .collect();
@@ -964,7 +965,7 @@ fn actor_view(a: &Actor, tel: &Telemetry) -> Value {
         .map(|t| {
             json!({
                 "body_hz": t.body_hz, "face_hz": t.face_hz, "hand_hz": t.hand_hz, "body_age_ms": t.body_age_ms,
-                "frames_sent": t.frames_sent, "targets": t.targets,
+                "frames_sent": t.frames_sent, "targets": t.targets, "on_playback": t.on_playback,
             })
         })
         .unwrap_or(Value::Null);
@@ -1202,7 +1203,8 @@ fn start_recording(ctx: &Ctx, req: &Req) -> R {
         if !(1.0..=240.0).contains(&fps) {
             return Err(ApiError::invalid("fps는 1에서 240 사이여야 해요."));
         }
-        rt.start_recording(b.name.trim().to_string(), b.actors.clone(), fps);
+        rt.start_recording(b.name.trim().to_string(), b.actors.clone(), fps)
+            .map_err(|e| ApiError::conflict("BUSY", e.to_string()))?;
         Ok(tel)
     })?;
     // 엔진이 명령을 받아 텔레메트리에 반영할 때까지 기다린다

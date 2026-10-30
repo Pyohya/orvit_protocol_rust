@@ -96,8 +96,8 @@ impl SourceHandle {
                             .cloned()
                             .or_else(|| p.downcast_ref::<&str>().map(|s| s.to_string()))
                             .unwrap_or_else(|| "panic".into());
-                        tracing::error!(source = name, "source crashed: {msg}");
-                        c.status(LinkState::Error(format!("crashed: {msg}")), "");
+                        tracing::error!(source = name, "입력 소스가 비정상 종료했어요: {msg}");
+                        c.status(LinkState::Error(format!("비정상 종료: {msg}")), "");
                     }
                 }
             })

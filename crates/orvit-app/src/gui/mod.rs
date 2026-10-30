@@ -10,7 +10,7 @@ mod remote;
 pub(crate) mod takes;
 
 use std::net::SocketAddr;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
 use orvit_core::config::{Scene, Settings};
@@ -49,6 +49,7 @@ impl AppState {
 }
 
 pub fn run(paths: AppPaths, logs: LogBuffer) -> anyhow::Result<()> {
+    let logs_dir = paths.logs.clone();
     let account = Accounts::open(&paths);
     let state = AppState {
         paths,
@@ -125,33 +126,99 @@ pub fn run(paths: AppPaths, logs: LogBuffer) -> anyhow::Result<()> {
             connect::cli_path_set,
         ])
         .setup(|app| {
-            tauri::WebviewWindowBuilder::new(app, "main", tauri::WebviewUrl::App("index.html".into()))
-                .title("Orvit Protocol")
-                .inner_size(1440.0, 900.0)
-                .min_inner_size(1100.0, 680.0)
-                .decorations(false)
-                .shadow(true)
-                .center()
-                .build()?;
-            let handle = app.handle().clone();
-            std::thread::Builder::new().name("orvit-ui-feed".into()).spawn(move || feed(handle))?;
-            remote::start(app.handle());
-            connect::start(app.handle());
-            account::start(app.handle());
+            // Tauri panics on a setup error and then waits forever with no window, so
+            // failures are handled here instead.
+            let settled = watchdog(app.state::<AppState>().paths.logs.clone());
+            let res = start(app);
+            let _ = settled.send(());
+            if let Err(e) = res {
+                tracing::error!("시작하지 못해 종료해요: {e}");
+                error_box(&e.to_string(), &app.state::<AppState>().paths.logs);
+                app.handle().exit(1);
+            }
             Ok(())
         })
-        .build(tauri::generate_context!())?;
-    app.run(|app, event| {
-        if let tauri::RunEvent::Exit = event {
+        .build(tauri::generate_context!())
+        .inspect_err(|e| error_box(&e.to_string(), &logs_dir))?;
+    let mut code = 0;
+    app.run(move |app, event| match event {
+        // Tauri ends the process with 0 whatever code exit() was given
+        tauri::RunEvent::ExitRequested { code: Some(c), .. } => code = c,
+        tauri::RunEvent::Exit => {
             let state = app.state::<AppState>();
             if let Some(rt) = state.rt.lock().take() {
                 rt.close();
             }
             // The ChingMu DLL's thread can only be stopped once, so it waits for exit.
             orvit_sources::chingmu::shutdown_dll();
+            if code != 0 {
+                std::process::exit(code);
+            }
         }
+        _ => {}
     });
     Ok(())
+}
+
+const WEBVIEW_HINT: &str =
+    "화면(WebView2)을 띄우지 못했어요. Microsoft Edge WebView2 런타임을 설치하거나 복구한 뒤 다시 실행해 주세요.";
+
+/// Opens the window, then the threads and the local API. Nothing holds a port until the
+/// window is really up.
+fn start(app: &mut tauri::App) -> anyhow::Result<()> {
+    if let Err(e) = tauri::webview_version() {
+        anyhow::bail!("{WEBVIEW_HINT}\n원인: WebView2 런타임을 찾지 못했어요 ({e})");
+    }
+    let logs = app.state::<AppState>().logs.clone();
+    let seq = logs.last_seq();
+    let win = tauri::WebviewWindowBuilder::new(app, "main", tauri::WebviewUrl::App("index.html".into()))
+        .title("Orvit Protocol")
+        .inner_size(1440.0, 900.0)
+        .min_inner_size(1100.0, 680.0)
+        .decorations(false)
+        .shadow(true)
+        .center()
+        .build()?;
+    // On the main thread Tauri creates the webview inside build() but only logs a
+    // failure and still returns Ok, so check that the window exists.
+    if win.inner_size().is_err() {
+        let why = logs.since(seq).into_iter().rev().find(|l| l.level == Level::Error).map(|l| l.message);
+        anyhow::bail!("{WEBVIEW_HINT}\n원인: {}", why.as_deref().unwrap_or("창을 만들지 못했어요"));
+    }
+    let handle = app.handle().clone();
+    std::thread::Builder::new().name("orvit-ui-feed".into()).spawn(move || feed(handle))?;
+    remote::start(app.handle());
+    connect::start(app.handle());
+    account::start(app.handle());
+    Ok(())
+}
+
+/// WebView2 can also hang while starting, leaving a blank borderless window that can't be
+/// closed. If [`start`] hasn't returned by then, show the error and quit. No port is open
+/// yet at that point.
+fn watchdog(logs_dir: PathBuf) -> crossbeam_channel::Sender<()> {
+    let (tx, rx) = crossbeam_channel::bounded::<()>(1);
+    let _ = std::thread::Builder::new().name("orvit-start-watchdog".into()).spawn(move || {
+        if let Err(crossbeam_channel::RecvTimeoutError::Timeout) = rx.recv_timeout(Duration::from_secs(30)) {
+            tracing::error!("WebView2가 30초 안에 시작하지 않아 종료해요");
+            error_box(&format!("{WEBVIEW_HINT}\n원인: WebView2가 30초 안에 시작하지 않았어요."), &logs_dir);
+            std::process::exit(1);
+        }
+    });
+    tx
+}
+
+/// Native error box for when there is no window to show the error in.
+fn error_box(detail: &str, logs_dir: &Path) {
+    rfd::MessageDialog::new()
+        .set_level(rfd::MessageLevel::Error)
+        .set_title("Orvit Protocol")
+        .set_description(format!(
+            "Orvit Protocol을 시작하지 못해서 종료해요.\n\n{detail}\n\n로그 폴더: {}",
+            logs_dir.display()
+        ))
+        .set_buttons(rfd::MessageButtons::Ok)
+        .show();
 }
 
 /// Ticks the runtime (debounced saves, player cleanup) and pushes telemetry to the UI.
@@ -374,7 +441,7 @@ fn output_set_paused(s: State<'_, AppState>, paused: bool) -> Res<()> {
 
 #[tauri::command]
 fn recording_start(s: State<'_, AppState>, name: String, actors: Vec<u32>, fps: f32) -> Res<()> {
-    s.with_rt(|rt| rt.start_recording(name, actors, fps))
+    s.with_rt(|rt| rt.start_recording(name, actors, fps))?.map_err(|e| e.to_string())
 }
 
 fn saved(r: orvit_core::recording::session::SessionResult) -> SavedDto {

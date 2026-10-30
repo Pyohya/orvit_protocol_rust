@@ -15,6 +15,8 @@ use crate::frame::FaceFrame;
 
 /// Values above this can only come from a 0..100 stream.
 const PERCENT_THRESHOLD: f32 = 1.5;
+/// Both apps send percentages; anything far outside 0..100 is a broken number.
+const MAX_VALUE: f32 = 150.0;
 
 /// Raw blendshape values from one packet, indexed by ARKit slot. `NaN` = not present.
 #[derive(Debug, Clone, Copy)]
@@ -24,11 +26,14 @@ pub struct ParsedFace {
     pub max_abs: f32,
     /// The packet used iFacialMocap's integer `name-value` form.
     pub integer_dash: bool,
+    /// Entries that are not `name&value` / `name-value` or carry an impossible value.
+    pub malformed: usize,
 }
 
 /// Parses one packet. Unknown names are ignored; duplicates keep the larger value.
 pub fn parse_packet(text: &str) -> ParsedFace {
-    let mut out = ParsedFace { values: [f32::NAN; ARKIT_COUNT], count: 0, max_abs: 0.0, integer_dash: false };
+    let mut out =
+        ParsedFace { values: [f32::NAN; ARKIT_COUNT], count: 0, max_abs: 0.0, integer_dash: false, malformed: 0 };
     for part in text.split('|') {
         let part = part.trim();
         if part.is_empty() {
@@ -37,8 +42,15 @@ pub fn parse_packet(text: &str) -> ParsedFace {
         if part.starts_with('=') {
             break;
         }
-        let Some((name, value, dash)) = split_entry(part) else { continue };
+        let Some((name, value, dash)) = split_entry(part) else {
+            out.malformed += 1;
+            continue;
+        };
         if name == "trackingStatus" || name == "timestamp" {
+            continue;
+        }
+        if name.is_empty() || value.abs() > MAX_VALUE {
+            out.malformed += 1;
             continue;
         }
         let Some(slot) = arkit::resolve(name) else { continue };
@@ -157,6 +169,17 @@ fn region(slot: usize) -> Region {
     }
 }
 
+/// Why a packet was not used.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Rejected {
+    /// No blendshape in it.
+    Empty,
+    /// Garbled entries.
+    Malformed,
+    /// Fewer blendshapes than this sender always sends: cut off or mangled.
+    Short,
+}
+
 /// Per-device filter state.
 pub struct FaceProcessor {
     cfg: FaceProcessing,
@@ -166,6 +189,12 @@ pub struct FaceProcessor {
     last_at: Option<Instant>,
     scale: Scale,
     observe_since: Option<Instant>,
+    /// Blendshapes per packet so far (the most seen). 0 = not known yet.
+    layout: usize,
+    /// Running share of short packets. A sender whose count really varies stops being
+    /// held to `layout`.
+    short_share: f32,
+    variable: bool,
 }
 
 impl FaceProcessor {
@@ -179,6 +208,9 @@ impl FaceProcessor {
             last_at: None,
             scale: Scale::Unknown,
             observe_since: None,
+            layout: 0,
+            short_share: 0.0,
+            variable: false,
         }
     }
 
@@ -200,6 +232,28 @@ impl FaceProcessor {
 
     pub fn is_percent(&self) -> bool {
         self.scale == Scale::Percent
+    }
+
+    /// Checks a packet before [`FaceProcessor::process`]. A broken packet used as a frame
+    /// makes every blendshape it lacks drop for that frame, which shows as a flicker.
+    pub fn admit(&mut self, parsed: &ParsedFace) -> Result<(), Rejected> {
+        if parsed.malformed > 0 {
+            return Err(Rejected::Malformed);
+        }
+        if parsed.count == 0 {
+            return Err(Rejected::Empty);
+        }
+        let short = parsed.count < self.layout;
+        self.short_share += 0.05 * ((short as u8 as f32) - self.short_share);
+        if short && !self.variable {
+            // corrupt packets are rare; this many short ones means the sender changed
+            if self.short_share < 0.2 {
+                return Err(Rejected::Short);
+            }
+            self.variable = true;
+        }
+        self.layout = self.layout.max(parsed.count);
+        Ok(())
     }
 
     /// Filters one parsed packet into an output frame.
@@ -350,6 +404,56 @@ mod tests {
         fp.process(&parse_packet("jawOpen&100"), t);
         let f = fp.process(&parse_packet("eyeBlink_L&0"), t + Duration::from_millis(16));
         assert!((f.values[idx("jawOpen")] - 0.95).abs() < 1e-6);
+    }
+
+    /// All 52 at `v` percent, FaceMotion3D style.
+    fn full_packet(v: u32) -> String {
+        let mut s: String = arkit::ARKIT_52.iter().map(|n| format!("{n}&{v}|")).collect();
+        s.push_str("=head#1,2,3,4,5,6|");
+        s
+    }
+
+    #[test]
+    fn broken_packets_are_rejected() {
+        let mut fp = FaceProcessor::new(raw_cfg());
+        assert_eq!(fp.admit(&parse_packet(&full_packet(50))), Ok(()));
+        assert_eq!(fp.admit(&parse_packet("jawOpen&4x|mouthClose&10")), Err(Rejected::Malformed));
+        assert_eq!(fp.admit(&parse_packet("jawOpen&4500")), Err(Rejected::Malformed));
+        assert_eq!(fp.admit(&parse_packet("jawOpen&NaN")), Err(Rejected::Malformed));
+        assert_eq!(fp.admit(&parse_packet("||")), Err(Rejected::Empty));
+        // cut off at an entry boundary: every entry is fine, half of them are missing
+        let full = full_packet(50);
+        let cut = &full[..full.len() / 2];
+        let cut = &cut[..cut.rfind('|').unwrap()];
+        assert_eq!(fp.admit(&parse_packet(cut)), Err(Rejected::Short));
+        assert_eq!(fp.admit(&parse_packet(&full_packet(50))), Ok(()));
+    }
+
+    /// The bug: a cut-off packet used as a frame dropped every missing blendshape by 5 %.
+    #[test]
+    fn a_broken_packet_does_not_flicker() {
+        let mut fp = FaceProcessor::new(raw_cfg());
+        let t = Instant::now();
+        let full = parse_packet(&full_packet(50));
+        fp.admit(&full).unwrap();
+        fp.process(&full, t);
+        let cut = parse_packet("jawOpen&50|mouthClose&50");
+        assert!(fp.admit(&cut).is_err());
+        let f = fp.process(&full, t + Duration::from_millis(16));
+        assert!(f.values.iter().all(|v| (v - 0.5).abs() < 1e-6));
+        // what used to happen
+        let f = fp.process(&cut, t + Duration::from_millis(32));
+        assert!((f.values[idx("eyeBlinkLeft")] - 0.475).abs() < 1e-6);
+    }
+
+    #[test]
+    fn a_sender_that_changes_its_set_is_followed() {
+        let mut fp = FaceProcessor::new(raw_cfg());
+        fp.admit(&parse_packet(&full_packet(10))).unwrap();
+        let fewer = "jawOpen&10|eyeBlink_L&10|eyeBlink_R&10";
+        let dropped = (0..20).filter(|_| fp.admit(&parse_packet(fewer)).is_err()).count();
+        assert!((1..=6).contains(&dropped), "{dropped} dropped");
+        assert_eq!(fp.admit(&parse_packet(fewer)), Ok(()));
     }
 
     #[test]

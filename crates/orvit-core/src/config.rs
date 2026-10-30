@@ -656,21 +656,21 @@ impl Scene {
         let mut ports = std::collections::HashMap::new();
         for a in &self.actors {
             if !ids.insert(a.id) {
-                out.push(ConfigIssue { actor: Some(a.id), message: format!("duplicate actor id {}", a.id) });
+                out.push(ConfigIssue { actor: Some(a.id), message: format!("액터 id {}이(가) 겹쳐요", a.id) });
             }
             if a.outputs.is_empty() {
-                out.push(ConfigIssue { actor: Some(a.id), message: "no output port".into() });
+                out.push(ConfigIssue { actor: Some(a.id), message: "출력 포트가 없어요".into() });
             }
             for o in &a.outputs {
                 if o.port == 0 {
-                    out.push(ConfigIssue { actor: Some(a.id), message: "output port 0".into() });
+                    out.push(ConfigIssue { actor: Some(a.id), message: "출력 포트가 0이에요".into() });
                 }
                 if let Some(prev) = ports.insert((o.host.clone(), o.port), a.id)
                     && prev != a.id
                 {
                     out.push(ConfigIssue {
                         actor: Some(a.id),
-                        message: format!("port {} is also used by actor {prev}", o.port),
+                        message: format!("포트 {}을(를) {prev}번 액터도 쓰고 있어요", o.port),
                     });
                 }
             }
@@ -679,7 +679,7 @@ impl Scene {
             {
                 out.push(ConfigIssue {
                     actor: Some(a.id),
-                    message: format!("{} #{} is also mapped to actor {prev}", b.backend.label(), b.id),
+                    message: format!("{} #{}이(가) {prev}번 액터에도 연결돼 있어요", b.backend.label(), b.id),
                 });
             }
         }
@@ -790,7 +790,7 @@ mod tests {
         s.actors.push(Actor { id: 0, body: body.clone(), ..Default::default() });
         s.actors.push(Actor { id: 1, body, ..Default::default() });
         let issues = s.issues();
-        assert!(issues.iter().any(|i| i.message.contains("port 39539")));
+        assert!(issues.iter().any(|i| i.message.contains("포트 39539")));
         assert!(issues.iter().any(|i| i.message.contains("ChingMu #0")));
     }
 

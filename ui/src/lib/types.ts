@@ -283,6 +283,8 @@ export interface ActorTelemetry {
   body_age_ms: number | null;
   frames_sent: number;
   targets: string[];
+  /** 재생 중인 테이크가 이 액터 출력으로 나가는 중 */
+  on_playback: boolean;
   skeleton: Skeleton | null;
 }
 

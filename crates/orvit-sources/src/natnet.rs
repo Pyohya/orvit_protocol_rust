@@ -7,7 +7,6 @@
 use std::collections::HashMap;
 use std::net::{IpAddr, Ipv4Addr, SocketAddr, UdpSocket};
 use std::sync::Arc;
-use std::sync::atomic::{AtomicI64, Ordering};
 use std::time::{Duration, Instant};
 
 use crossbeam_channel::Sender;
@@ -50,11 +49,11 @@ impl Version {
 
 #[derive(Debug, thiserror::Error, PartialEq)]
 pub enum ParseError {
-    #[error("truncated")]
+    #[error("데이터가 잘렸어요")]
     Truncated,
-    #[error("implausible count {0}")]
+    #[error("개수가 이상해요 ({0})")]
     Count(i32),
-    #[error("unknown description type {0}")]
+    #[error("알 수 없는 정의 타입 {0}")]
     UnknownType(i32),
 }
 
@@ -328,7 +327,7 @@ pub fn parse_modeldef(payload: &[u8], v: Version) -> Result<ModelDef, ParseError
                 if out.skeletons.is_empty() && out.rigid_bodies.is_empty() {
                     return Err(e);
                 }
-                tracing::debug!("natnet: modeldef parse stopped early: {e}");
+                tracing::debug!("natnet: 모델 정의를 끝까지 읽지 못했어요: {e}");
                 break;
             }
         }
@@ -419,9 +418,9 @@ impl SkelRt {
         let global = global_votes > local_votes;
         if self.global_mode != Some(global) {
             tracing::info!(
-                "optitrack: skeleton '{}' streams {} bone data",
+                "optitrack: 스켈레톤 '{}'은(는) 본 데이터를 {} 좌표로 보내요",
                 self.name,
-                if global { "global" } else { "local" }
+                if global { "글로벌" } else { "로컬" }
             );
             self.global_mode = Some(global);
         }
@@ -460,6 +459,39 @@ pub fn spawn(cfg: OptiTrackSettings, tx: Sender<SourceEvent>) -> SourceHandle {
     SourceHandle::spawn(NAME, tx, move |ctx| run(ctx, cfg))
 }
 
+/// Lets each frame number through once and in order. UDP can deliver a frame late
+/// (behind a newer one), and unicast delivers it on both sockets.
+#[derive(Debug, Default)]
+struct FrameOrder {
+    /// Newest number passed on, and when.
+    newest: Option<(i32, Instant)>,
+    late: u64,
+}
+
+impl FrameOrder {
+    /// A jump back further than this is Motive starting over (restart, take loop, seek),
+    /// not a late packet: 1 s at 240 Hz.
+    const RESTART: i64 = 240;
+
+    fn accept(&mut self, number: i32, now: Instant) -> bool {
+        if let Some((newest, at)) = self.newest {
+            let back = newest as i64 - number as i64;
+            let fresh = now.duration_since(at) < Duration::from_secs(1);
+            if back == 0 || (back > 0 && back <= Self::RESTART && fresh) {
+                if back > 0 {
+                    self.late += 1;
+                    if self.late == 1 || self.late % 1000 == 0 {
+                        tracing::debug!("optitrack: 늦게 도착한 프레임 {}개를 버렸어요", self.late);
+                    }
+                }
+                return false;
+            }
+        }
+        self.newest = Some((number, now));
+        true
+    }
+}
+
 #[derive(Default)]
 struct Shared {
     version: Option<Version>,
@@ -470,6 +502,7 @@ struct Shared {
     last_frame: Option<Instant>,
     frames: u64,
     parse_errors: u64,
+    order: FrameOrder,
 }
 
 fn data_socket(cfg: &OptiTrackSettings, local: Option<Ipv4Addr>) -> std::io::Result<UdpSocket> {
@@ -479,8 +512,11 @@ fn data_socket(cfg: &OptiTrackSettings, local: Option<Ipv4Addr>) -> std::io::Res
     let _ = sock.set_recv_buffer_size(4 << 20);
     sock.bind(&SocketAddr::new(IpAddr::V4(Ipv4Addr::UNSPECIFIED), cfg.data_port).into())?;
     if cfg.multicast {
-        let group: Ipv4Addr =
-            cfg.multicast_group.trim().parse().map_err(|_| std::io::Error::other("bad multicast group"))?;
+        let group: Ipv4Addr = cfg
+            .multicast_group
+            .trim()
+            .parse()
+            .map_err(|_| std::io::Error::other("멀티캐스트 그룹 주소가 잘못됐어요"))?;
         sock.join_multicast_v4(&group, &local.unwrap_or(Ipv4Addr::UNSPECIFIED))?;
     }
     let s: UdpSocket = sock.into();
@@ -492,7 +528,7 @@ fn run(ctx: Ctx, cfg: OptiTrackSettings) {
     let server: IpAddr = match cfg.server_ip.trim().parse() {
         Ok(ip) => ip,
         Err(_) => {
-            ctx.status(LinkState::Error(format!("invalid Motive IP '{}'", cfg.server_ip)), "");
+            ctx.status(LinkState::Error(format!("Motive IP '{}'가 올바르지 않아요", cfg.server_ip)), "");
             return;
         }
     };
@@ -503,7 +539,7 @@ fn run(ctx: Ctx, cfg: OptiTrackSettings) {
     let cmd = match crate::udp::bind_listener(local.map(IpAddr::V4), 0) {
         Ok(s) => s,
         Err(e) => {
-            ctx.status(LinkState::Error(format!("command socket: {e}")), "");
+            ctx.status(LinkState::Error(format!("명령 소켓을 열지 못했어요: {e}")), "");
             return;
         }
     };
@@ -511,7 +547,7 @@ fn run(ctx: Ctx, cfg: OptiTrackSettings) {
         Ok(s) => Some(s),
         Err(e) if !cfg.multicast => {
             // Unicast frames also arrive on the command socket, so this is not fatal.
-            tracing::warn!("optitrack: data port {} unavailable ({e}); using the command socket", cfg.data_port);
+            tracing::warn!("optitrack: 데이터 포트 {}을(를) 쓸 수 없어서 명령 소켓으로 받아요 ({e})", cfg.data_port);
             None
         }
         Err(e) => {
@@ -521,11 +557,9 @@ fn run(ctx: Ctx, cfg: OptiTrackSettings) {
     };
 
     let shared = Arc::new(Mutex::new(Shared::default()));
-    let last_number = Arc::new(AtomicI64::new(i64::MIN));
     let data_thread = data.map(|sock| {
         let ctx = ctx.clone();
         let shared = shared.clone();
-        let last = last_number.clone();
         let fingers = cfg.fingers;
         std::thread::Builder::new()
             .name("orvit-natnet-data".into())
@@ -533,7 +567,7 @@ fn run(ctx: Ctx, cfg: OptiTrackSettings) {
                 let mut buf = vec![0u8; 65_536];
                 while !ctx.stopped() {
                     if let Recv::Data(n, _) = recv(&sock, &mut buf) {
-                        handle_packet(&ctx, &buf[..n], &shared, &last, fingers);
+                        handle_packet(&ctx, &buf[..n], &shared, fingers);
                     }
                 }
             })
@@ -578,15 +612,15 @@ fn run(ctx: Ctx, cfg: OptiTrackSettings) {
                     format!("{server} ({})", if cfg.multicast { "multicast" } else { "unicast" }),
                 );
             } else {
-                ctx.status(LinkState::Retrying, format!("{server}: no frames"));
+                ctx.status(LinkState::Retrying, format!("{server}: 프레임 없음"));
                 // Ask again for version/model; Motive may have restarted.
                 shared.lock().version = None;
             }
         } else if !alive && now.duration_since(started) > Duration::from_secs(5) && last_frame.is_none() {
             let hint = if has_version {
-                "connected, but no frames: check Motive streaming settings"
+                "연결됐지만 프레임이 없어요. Motive 스트리밍 설정을 확인해 주세요"
             } else {
-                "Motive does not answer: check IP and firewall"
+                "Motive가 응답하지 않아요. IP와 방화벽을 확인해 주세요"
             };
             ctx.status(LinkState::Retrying, hint);
         }
@@ -604,7 +638,7 @@ fn run(ctx: Ctx, cfg: OptiTrackSettings) {
                     detail: s
                         .skeletons
                         .get(&d.id)
-                        .map(|k| format!("{} bones", k.map.structure().len()))
+                        .map(|k| format!("본 {}개", k.map.structure().len()))
                         .unwrap_or_default(),
                 })
                 .collect();
@@ -630,7 +664,7 @@ fn run(ctx: Ctx, cfg: OptiTrackSettings) {
         if let Recv::Data(n, from) = recv(&cmd, &mut buf)
             && from.ip() == server
         {
-            handle_packet(&ctx, &buf[..n], &shared, &last_number, cfg.fingers);
+            handle_packet(&ctx, &buf[..n], &shared, cfg.fingers);
         }
     }
     if let Some(Some(t)) = data_thread {
@@ -638,7 +672,7 @@ fn run(ctx: Ctx, cfg: OptiTrackSettings) {
     }
 }
 
-fn handle_packet(ctx: &Ctx, pkt: &[u8], shared: &Mutex<Shared>, last_number: &AtomicI64, fingers: bool) {
+fn handle_packet(ctx: &Ctx, pkt: &[u8], shared: &Mutex<Shared>, fingers: bool) {
     if pkt.len() < 4 {
         return;
     }
@@ -672,7 +706,7 @@ fn handle_packet(ctx: &Ctx, pkt: &[u8], shared: &Mutex<Shared>, last_number: &At
                 Ok(m) => {
                     if m != s.model {
                         tracing::info!(
-                            "optitrack: {} skeleton(s) {:?}, {} rigid bod(ies)",
+                            "optitrack: 스켈레톤 {}개 {:?}, 리지드 바디 {}개",
                             m.skeletons.len(),
                             m.skeletons.iter().map(|k| k.name.as_str()).collect::<Vec<_>>(),
                             m.rigid_bodies.len()
@@ -683,7 +717,7 @@ fn handle_packet(ctx: &Ctx, pkt: &[u8], shared: &Mutex<Shared>, last_number: &At
                     s.model_at = Some(Instant::now());
                     s.unknown_skeleton = false;
                 }
-                Err(e) => tracing::warn!("optitrack: data descriptions unreadable: {e}"),
+                Err(e) => tracing::warn!("optitrack: 데이터 정의를 읽지 못했어요: {e}"),
             }
         }
         NAT_FRAMEOFDATA => {
@@ -694,17 +728,15 @@ fn handle_packet(ctx: &Ctx, pkt: &[u8], shared: &Mutex<Shared>, last_number: &At
                 Err(e) => {
                     s.parse_errors += 1;
                     if s.parse_errors == 1 || s.parse_errors % 1000 == 0 {
-                        tracing::warn!("optitrack: {} unreadable frame(s): {e}", s.parse_errors);
+                        tracing::warn!("optitrack: 읽지 못한 프레임 {}개: {e}", s.parse_errors);
                     }
                     return;
                 }
             };
-            // Unicast can deliver a frame on both sockets; handle each number once.
-            let prev = last_number.swap(frame.number as i64, Ordering::Relaxed);
-            if prev == frame.number as i64 {
+            let now = Instant::now();
+            if !s.order.accept(frame.number, now) {
                 return;
             }
-            let now = Instant::now();
             s.last_frame = Some(now);
             s.frames += 1;
             for rb in &frame.rigid_bodies {
@@ -936,6 +968,48 @@ mod tests {
         let chest = pose.get(Chest).unwrap();
         assert!(chest.rot.dot(Quat::IDENTITY).abs() > 0.9999, "local rotation is identity");
         assert!((chest.pos.length() - 0.2).abs() < 1e-4);
+    }
+
+    #[test]
+    fn late_and_repeated_frames_are_dropped() {
+        let t = Instant::now();
+        let mut o = FrameOrder::default();
+        let got: Vec<i32> =
+            [5000, 5002, 5001, 5002, 5003, 4999, 5004].into_iter().filter(|&n| o.accept(n, t)).collect();
+        assert_eq!(got, [5000, 5002, 5003, 5004]);
+        // Motive started over: numbers jump far back
+        assert!(o.accept(3, t));
+        assert!(o.accept(4, t));
+        // a short step back after a long silence is a new stream too
+        assert!(o.accept(2, t + Duration::from_secs(2)));
+    }
+
+    /// Frames 42, 44, 43, 44: only 42 and 44 reach the engine.
+    #[test]
+    fn out_of_order_frames_never_reach_the_engine() {
+        let v = Version { major: 4, minor: 1 };
+        let (tx, rx) = crossbeam_channel::unbounded();
+        let (ctx, _stop) = Ctx::new(NAME, tx);
+        let shared = Mutex::new(Shared::default());
+        let packet = |id: u16, payload: &[u8]| {
+            let mut p = id.to_le_bytes().to_vec();
+            p.extend_from_slice(&(payload.len() as u16).to_le_bytes());
+            p.extend_from_slice(payload);
+            p
+        };
+        let mut info = vec![0u8; 264];
+        info[260] = v.major;
+        info[261] = v.minor;
+        handle_packet(&ctx, &packet(NAT_SERVERINFO, &info), &shared, false);
+        handle_packet(&ctx, &packet(NAT_MODELDEF, &modeldef(v)), &shared, false);
+        for n in [42i32, 44, 43, 44] {
+            let mut f = frame(v);
+            f[..4].copy_from_slice(&n.to_le_bytes());
+            handle_packet(&ctx, &packet(NAT_FRAMEOFDATA, &f), &shared, false);
+        }
+        let bodies = rx.try_iter().filter(|e| matches!(e, SourceEvent::Body { .. })).count();
+        assert_eq!(bodies, 2);
+        assert_eq!(shared.lock().order.late, 1);
     }
 
     #[test]

@@ -59,6 +59,8 @@ pub struct ActorDto {
     pub body_age_ms: Option<u64>,
     pub frames_sent: u64,
     pub targets: Vec<String>,
+    /// A playing take sends to this actor's outputs instead of live input.
+    pub on_playback: bool,
     /// Only while the body is fresh (under 3 s old).
     pub skeleton: Option<SkeletonDto>,
 }
@@ -247,6 +249,7 @@ impl TelemetryDto {
                     body_age_ms: a.body_age_ms,
                     frames_sent: a.frames_sent,
                     targets: a.targets.clone(),
+                    on_playback: a.on_playback,
                     skeleton: a.pose.as_ref().filter(|_| a.body_age_ms.is_some_and(|ms| ms < 3000)).map(skeleton),
                 })
                 .collect(),

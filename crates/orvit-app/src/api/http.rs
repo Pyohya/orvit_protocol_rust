@@ -74,7 +74,7 @@ pub fn read_request(stream: &mut impl Read) -> Result<Option<Request>, ApiError>
             Ok(0) => return Err(ApiError::new(400, "BAD_REQUEST", "요청이 중간에 끊겼어요.")),
             Ok(n) => n,
             Err(e) if buf.is_empty() => {
-                tracing::debug!("api read: {e}");
+                tracing::debug!("API 요청을 읽지 못했어요: {e}");
                 return Ok(None);
             }
             Err(_) => return Err(ApiError::new(408, "TIMEOUT", "요청을 다 받기 전에 시간이 지났어요.")),

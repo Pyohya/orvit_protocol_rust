@@ -910,7 +910,7 @@ impl Ctl {
                     },
                     None => println!("{}", pretty(&d["settings"])),
                 }
-                println!("revision: {}", d["revision"].as_str().unwrap_or(""));
+                println!("리비전: {}", d["revision"].as_str().unwrap_or(""));
             }
             SettingsCmd::Set { patch, revision } => {
                 let patch = read_json_arg(&patch)?;

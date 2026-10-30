@@ -45,7 +45,7 @@ impl WriterThread {
             folder: PathBuf::new(),
             manifest: None,
             files: vec![],
-            errors: vec!["recording writer panicked".into()],
+            errors: vec!["녹화 저장 스레드가 비정상 종료했어요".into()],
         })
     }
 }

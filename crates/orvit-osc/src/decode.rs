@@ -2,19 +2,19 @@ use crate::BUNDLE_TAG;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, thiserror::Error)]
 pub enum DecodeError {
-    #[error("packet truncated")]
+    #[error("패킷이 잘렸어요")]
     Truncated,
-    #[error("string is not NUL terminated")]
+    #[error("문자열이 NUL로 끝나지 않아요")]
     UnterminatedString,
-    #[error("string is not valid UTF-8")]
+    #[error("문자열이 올바른 UTF-8이 아니에요")]
     InvalidUtf8,
-    #[error("address does not start with '/'")]
+    #[error("주소가 '/'로 시작하지 않아요")]
     BadAddress,
-    #[error("bundle element size is invalid")]
+    #[error("번들 요소 크기가 잘못됐어요")]
     BadElementSize,
-    #[error("bundles nested too deeply")]
+    #[error("번들이 너무 깊이 중첩됐어요")]
     TooDeep,
-    #[error("unsupported type tag '{0}'")]
+    #[error("지원하지 않는 타입 태그 '{0}'")]
     UnsupportedTag(char),
 }
 

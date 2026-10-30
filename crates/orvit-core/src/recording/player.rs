@@ -165,7 +165,7 @@ fn run(
     let mut sender = match UdpSender::bind(None) {
         Ok(s) => s,
         Err(e) => {
-            tracing::error!("playback socket: {e}");
+            tracing::error!("재생용 소켓을 열지 못했어요: {e}");
             return;
         }
     };

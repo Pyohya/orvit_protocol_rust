@@ -238,7 +238,7 @@ export function OutputCard({ actor, settings, tel }: { actor: Actor | null; sett
         {actor && actor.outputs.length > 1 && <span className="num shrink-0 text-sm text-fg-3">+{actor.outputs.length - 1}</span>}
       </div>
       <div className="truncate text-sm text-fg-3">
-        {paused ? "일시정지됨" : tel?.playback_active ? "테이크 재생 중" : at ? `보낸 프레임 ${at.frames_sent.toLocaleString()}` : "보내는 것 없음"}
+        {paused ? "일시정지됨" : at?.on_playback ? "테이크 재생 중" : at ? `보낸 프레임 ${at.frames_sent.toLocaleString()}` : "보내는 것 없음"}
       </div>
       <div className="mt-auto flex items-end gap-3 pt-4">
         <div className="w-[88px] shrink-0">

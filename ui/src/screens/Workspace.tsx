@@ -193,10 +193,14 @@ function ModeBand() {
   const tel = useApp((s) => s.tel);
   if (!tel?.playback_active && !tel?.output_paused) return null;
   const playing = tel.playback_active;
+  const held = tel.actors.filter((a) => a.on_playback).map((a) => a.name);
+  const who = held.length ? `${held.join(", ")} 출력에 ` : "";
   return (
     <div className="mr-2 mb-2 ml-[228px] flex h-9 shrink-0 items-center gap-2.5 rounded-xl border border-line bg-panel px-3 text-fg-2">
       <span className={cx("size-2 rounded-full", playing ? "bg-blue" : "bg-warn")} />
-      {playing ? `재생 중이에요: 실시간 입력 대신 '${tel.player?.take ?? ""}'을(를) 보내고 있어요` : "출력을 멈췄어요: 수신 앱으로 아무것도 보내지 않아요"}
+      {playing
+        ? `재생 중이에요: ${who}실시간 입력 대신 '${tel.player?.take ?? ""}'을(를) 보내고 있어요`
+        : "출력을 멈췄어요: 수신 앱으로 아무것도 보내지 않아요"}
       <button
         className="ml-1 font-medium text-fg hover:underline"
         onClick={() => (playing ? api.stopPlayback() : api.setPaused(false))}

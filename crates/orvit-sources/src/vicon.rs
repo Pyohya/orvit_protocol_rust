@@ -253,7 +253,7 @@ pub fn spawn(cfg: ViconSettings, data_dir: PathBuf, tx: Sender<SourceEvent>) -> 
 fn run(ctx: Ctx, cfg: ViconSettings, data_dir: PathBuf) {
     let paths = candidates(&cfg.dll_dir, &data_dir);
     let Some(path) = paths.iter().find(|p| p.is_file()) else {
-        ctx.status(LinkState::Error("ViconDataStreamSDK_C.dll not found (set the SDK folder)".into()), "");
+        ctx.status(LinkState::Error("ViconDataStreamSDK_C.dll을 찾지 못했어요 (SDK 폴더를 지정해 주세요)".into()), "");
         return;
     };
     // Each start loads its own handle; the SDK has no global thread state to keep alive.
@@ -280,7 +280,7 @@ fn run(ctx: Ctx, cfg: ViconSettings, data_dir: PathBuf) {
         ctx.status(LinkState::Connecting, host.clone());
         let session = Session { api: &api, client: unsafe { (api.create)() } };
         if session.client.is_null() {
-            ctx.status(LinkState::Error("Client_Create failed".into()), "");
+            ctx.status(LinkState::Error("Client_Create 실패".into()), "");
             return;
         }
         // Connect blocks until it succeeds or times out inside the SDK.
@@ -288,7 +288,7 @@ fn run(ctx: Ctx, cfg: ViconSettings, data_dir: PathBuf) {
         let connected = r == SUCCESS || unsafe { (api.is_connected)(session.client) } != 0;
         if !connected {
             drop(session);
-            ctx.status(LinkState::Retrying, format!("{host}: connect failed (code {r})"));
+            ctx.status(LinkState::Retrying, format!("{host}: 연결 실패 (코드 {r})"));
             if !ctx.sleep(backoff) {
                 return;
             }
@@ -310,15 +310,15 @@ fn run(ctx: Ctx, cfg: ViconSettings, data_dir: PathBuf) {
         while !ctx.stopped() {
             let r = unsafe { (api.get_frame)(session.client) };
             if r == NOT_CONNECTED {
-                ctx.status(LinkState::Retrying, format!("{host}: disconnected"));
+                ctx.status(LinkState::Retrying, format!("{host}: 연결 끊김"));
                 continue 'connect;
             }
             if r != SUCCESS {
                 if r != NO_FRAME {
-                    tracing::debug!("vicon: GetFrame result {r}");
+                    tracing::debug!("vicon: GetFrame 결과 {r}");
                 }
                 if last_frame_at.elapsed() > Duration::from_secs(5) {
-                    ctx.status(LinkState::Retrying, format!("{host}: no frames"));
+                    ctx.status(LinkState::Retrying, format!("{host}: 프레임 없음"));
                     continue 'connect;
                 }
                 std::thread::sleep(Duration::from_millis(2));
@@ -348,7 +348,10 @@ fn run(ctx: Ctx, cfg: ViconSettings, data_dir: PathBuf) {
                     if !subjects.contains_key(name)
                         && let Some(s) = session.build_subject(id, name, cfg.fingers)
                     {
-                        tracing::info!("vicon: subject '{name}' mapped {} humanoid bones", s.map.structure().len());
+                        tracing::info!(
+                            "vicon: 서브젝트 '{name}'에서 휴머노이드 본 {}개를 찾았어요",
+                            s.map.structure().len()
+                        );
                         subjects.insert(name.clone(), s);
                     }
                 }
@@ -360,7 +363,7 @@ fn run(ctx: Ctx, cfg: ViconSettings, data_dir: PathBuf) {
                         detail: subjects
                             .get(n)
                             .map(|s| format!("{} bones", s.map.structure().len()))
-                            .unwrap_or_else(|| "not a humanoid".into()),
+                            .unwrap_or_else(|| "휴머노이드 아님".into()),
                     })
                     .collect();
                 ctx.emit(SourceEvent::Discovered {

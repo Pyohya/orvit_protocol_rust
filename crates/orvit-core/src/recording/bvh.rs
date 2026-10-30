@@ -28,9 +28,9 @@ fn to_rh_q(q: Quat) -> Quat {
 
 #[derive(Debug, thiserror::Error)]
 pub enum BvhError {
-    #[error("the take has no body track")]
+    #[error("테이크에 몸 트랙이 없어요")]
     NoBody,
-    #[error("the take has no Hips bone")]
+    #[error("테이크에 Hips 본이 없어요")]
     NoHips,
     #[error("{0}")]
     Io(#[from] std::io::Error),

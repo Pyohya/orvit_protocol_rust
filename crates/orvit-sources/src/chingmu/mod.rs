@@ -154,7 +154,10 @@ fn run(ctx: Ctx, cfg: ChingMuSettings, params: ChingMuParams) {
         && !api.path.ends_with(cfg.dll_path.trim())
         && std::path::Path::new(cfg.dll_path.trim()).is_file()
     {
-        tracing::warn!("chingmu: already using {}; restart the app to switch DLLs", api.path.display());
+        tracing::warn!(
+            "chingmu: 이미 {}을(를) 쓰고 있어요. DLL을 바꾸려면 앱을 다시 시작해 주세요",
+            api.path.display()
+        );
     }
     api.ensure_started(cfg.dll_log);
 
@@ -164,19 +167,19 @@ fn run(ctx: Ctx, cfg: ChingMuSettings, params: ChingMuParams) {
     let skel_addr = CString::new(address(prefix, &cfg.server_ip, cfg.skeleton_port)).unwrap_or_default();
     let use_gold = cfg.goldilocks.enabled && api.has_skeleton();
     if cfg.goldilocks.enabled && !api.has_skeleton() {
-        tracing::warn!("chingmu: this CMVrpn.dll has no raw skeleton export; Goldilocks disabled");
+        tracing::warn!("chingmu: 이 CMVrpn.dll에는 원본 스켈레톤 함수가 없어서 Goldilocks를 꺼요");
     }
 
     ctx.status(LinkState::Connecting, host.clone());
     if !api.connect(&addr) {
-        tracing::warn!("chingmu: {host} not reachable yet; retrying in the background");
+        tracing::warn!("chingmu: 아직 {host}에 연결되지 않아요. 계속 다시 시도해요");
     }
     if use_gold && skel_addr != addr {
         api.connect(&skel_addr);
     }
     let mut registered = api.register_hierarchy(&addr);
     if !registered {
-        tracing::warn!("chingmu: hierarchy callbacks could not be registered yet; will retry");
+        tracing::warn!("chingmu: 계층 구조 콜백을 아직 등록하지 못했어요. 다시 시도해요");
     }
 
     let interval = Duration::from_secs_f64(1.0 / cfg.fps.clamp(1.0, 1000.0) as f64);
@@ -240,7 +243,7 @@ fn run(ctx: Ctx, cfg: ChingMuSettings, params: ChingMuParams) {
                     if h.map.is_some() {
                         let _ = bonemap::save(&bonemap_dir, &host, id, &bones);
                         tracing::info!(
-                            "chingmu: human {id} '{}' mapped {} humanoid bones",
+                            "chingmu: Human {id} '{}'에서 휴머노이드 본 {}개를 찾았어요",
                             h.name,
                             h.map.as_ref().map(|m| m.structure().len()).unwrap_or(0)
                         );
@@ -252,10 +255,12 @@ fn run(ctx: Ctx, cfg: ChingMuSettings, params: ChingMuParams) {
                 h.cache_tried = true;
                 match bonemap::load(&bonemap_dir, &host, id) {
                     Some(bones) => {
-                        tracing::info!("chingmu: human {id}: using cached bone map");
+                        tracing::info!("chingmu: Human {id}: 저장해 둔 본 매핑을 써요");
                         h.set_map(&bones, cfg.fingers);
                     }
-                    None => tracing::warn!("chingmu: human {id}: no hierarchy from the server and no cached bone map"),
+                    None => tracing::warn!(
+                        "chingmu: Human {id}: 서버에서 계층 구조를 받지 못했고 저장해 둔 본 매핑도 없어요"
+                    ),
                 }
             }
             let Some(map) = &h.map else { continue };
@@ -347,7 +352,7 @@ fn run(ctx: Ctx, cfg: ChingMuSettings, params: ChingMuParams) {
             }
             if now.duration_since(last_gold_report) > Duration::from_millis(500) && !report.is_empty() {
                 last_gold_report = now;
-                ctx.status(LinkState::Connected, format!("{host} · Goldilocks raw share {}", report.join(", ")));
+                ctx.status(LinkState::Connected, format!("{host} · Goldilocks 원본 비중 {}", report.join(", ")));
             }
         }
 
@@ -392,7 +397,7 @@ fn run(ctx: Ctx, cfg: ChingMuSettings, params: ChingMuParams) {
                 last_reconnect = now;
                 if state_connected {
                     state_connected = false;
-                    ctx.status(LinkState::Retrying, format!("{host}: no data for {}s", since.as_secs()));
+                    ctx.status(LinkState::Retrying, format!("{host}: {}초째 데이터 없음", since.as_secs()));
                 }
                 let connected = api.connect(&addr);
                 if use_gold && skel_addr != addr {
@@ -405,7 +410,7 @@ fn run(ctx: Ctx, cfg: ChingMuSettings, params: ChingMuParams) {
                     registered = api.register_hierarchy(&addr);
                 }
                 if !connected {
-                    ctx.status(LinkState::Retrying, format!("{host}: connect failed (attempt {fail_streak})"));
+                    ctx.status(LinkState::Retrying, format!("{host}: 연결 실패 ({fail_streak}번째)"));
                 }
             }
         }
@@ -419,8 +424,8 @@ fn run(ctx: Ctx, cfg: ChingMuSettings, params: ChingMuParams) {
                     id: h.id,
                     name: if h.name.is_empty() { format!("Human {}", h.id) } else { h.name.clone() },
                     detail: match &h.map {
-                        Some(m) => format!("{} bones", m.structure().len()),
-                        None => "waiting for hierarchy".into(),
+                        Some(m) => format!("본 {}개", m.structure().len()),
+                        None => "계층 구조 기다리는 중".into(),
                     },
                 })
                 .collect();

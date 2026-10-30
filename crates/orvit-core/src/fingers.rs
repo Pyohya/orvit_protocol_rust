@@ -144,7 +144,7 @@ pub enum ModelError {
     Io(#[from] std::io::Error),
     #[error("{0}")]
     Json(#[from] serde_json::Error),
-    #[error("joint {joint}: unknown driver '{driver}'")]
+    #[error("관절 {joint}: 알 수 없는 드라이버 '{driver}'")]
     Driver { joint: String, driver: String },
 }
 

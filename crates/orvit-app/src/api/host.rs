@@ -101,6 +101,6 @@ impl Host for HeadlessHost {
     }
 
     fn changed(&self, change: Change) {
-        tracing::debug!("api change: {}", change.as_str());
+        tracing::debug!("API 변경 알림: {}", change.as_str());
     }
 }

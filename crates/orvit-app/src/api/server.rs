@@ -267,7 +267,7 @@ fn handle(ctx: &Ctx, mut stream: TcpStream, stop: &AtomicBool) {
     };
     let id = request_id(ctx, &req);
     let status = dispatch(ctx, &req, &mut stream, &id, stop);
-    tracing::debug!("api {} {} -> {status}", req.method, req.path);
+    tracing::debug!("API 요청 {} {} -> {status}", req.method, req.path);
 }
 
 fn request_id(ctx: &Ctx, req: &Request) -> String {

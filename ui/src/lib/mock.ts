@@ -195,7 +195,8 @@ function demoTelemetry(t: number): Telemetry {
     actors: CAST.map((c, i) => ({
       id: c.id, name: c.name, enabled: true, body_hz: jitter(120, i), face_hz: jitter(60, i + 1),
       hand_hz: c.glove ? [jitter(90, i), jitter(90, i + 2)] : [0, 0],
-      body_age_ms: 6, frames_sent: Math.floor(t * 120) % 1000000, targets: [`127.0.0.1:${c.port}`], skeleton: skeleton(t, c.dx, c.phase),
+      body_age_ms: 6, frames_sent: Math.floor(t * 120) % 1000000, targets: [`127.0.0.1:${c.port}`], on_playback: playing !== null && i === 0,
+      skeleton: skeleton(t, c.dx, c.phase),
     })) as Telemetry["actors"],
     gloves: [
       { performer: 3, left: true, name: "Performer 3", battery: 0.84, hz: jitter(90) },
@@ -244,7 +245,7 @@ function telemetry(): Telemetry {
     actors: [
       {
         id: 0, name: "Kim", enabled: true, body_hz: jitter(60), face_hz: jitter(33), hand_hz: [jitter(33), jitter(32)],
-        body_age_ms: 10, frames_sent: Math.floor(t * 60) % 100000, targets: ["127.0.0.1:39610"], skeleton: skeleton(t),
+        body_age_ms: 10, frames_sent: Math.floor(t * 60) % 100000, targets: ["127.0.0.1:39610"], on_playback: playing !== null, skeleton: skeleton(t),
       },
     ],
     gloves: [
@@ -328,10 +329,14 @@ export const mock = {
       case "settings_set": Object.assign(settings, a.settings); return null;
       case "scene_set": scene = a.scene as Scene; return [];
       case "output_set_paused": paused = Boolean(a.paused); return null;
-      case "recording_start": recording = { active: true, started: Date.now() / 1000, take: (a.name as string) || (DEMO ? "0412_live_04" : "E2E_take") }; return null;
+      case "recording_start":
+        if (playing) throw "재생 중에는 녹화할 수 없어요. 재생을 먼저 멈춰 주세요.";
+        recording = { active: true, started: Date.now() / 1000, take: (a.name as string) || (DEMO ? "0412_live_04" : "E2E_take") }; return null;
       case "recording_stop": recording = { active: false, started: 0, take: "" }; return { folder: "C:/recordings/E2E_2", files: 1, errors: [] };
       case "takes_list": return clone(takes);
-      case "take_play": playing = { path: String(a.path), started: Date.now() / 1000 }; return null;
+      case "take_play":
+        if (recording.active) throw "녹화 중에는 재생할 수 없어요.";
+        playing = { path: String(a.path), started: Date.now() / 1000 }; return null;
       case "take_curves": return DEMO ? mockCurves(a, CAST.map((c) => c.name), 184_320, CAST.map((c) => c.dx)) : mockCurves(a, ["Kim"], 3280, [0]);
       case "playback_stop": playing = null; return null;
       case "logs_since": return logs.filter((l) => l.seq > Number(a.seq));

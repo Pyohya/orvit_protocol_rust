@@ -101,7 +101,7 @@ impl Updater {
                     c.error = None;
                 }
                 Err(e) => {
-                    tracing::debug!("update check failed: {e}");
+                    tracing::debug!("업데이트를 확인하지 못했어요: {e}");
                     c.error = Some(e);
                 }
             }

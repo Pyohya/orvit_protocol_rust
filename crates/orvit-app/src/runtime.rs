@@ -38,6 +38,8 @@ pub struct Runtime {
     scene_name: Option<String>,
     sources: Sources,
     player: Option<Player>,
+    /// Targets and mute state per play track, as last sent to the player.
+    play_tracks: Vec<(Vec<SocketAddr>, bool)>,
     dirty_settings: Option<Instant>,
     dirty_scene: Option<Instant>,
     pub last_recording: Option<SessionResult>,
@@ -69,7 +71,7 @@ impl Runtime {
         let settings: Settings = match config::load_json(&paths.settings) {
             Ok(s) => s,
             Err(e) => {
-                tracing::error!("{e}; starting with default settings (the broken file is kept as .bak)");
+                tracing::error!("{e}. 기본 설정으로 시작해요 (깨진 파일은 .bak으로 남겨 뒀어요)");
                 let _ = std::fs::copy(&paths.settings, paths.settings.with_extension("json.bak"));
                 Settings::default()
             }
@@ -88,6 +90,7 @@ impl Runtime {
             scene_name: None,
             sources: Sources::default(),
             player: None,
+            play_tracks: Vec::new(),
             dirty_settings: None,
             dirty_scene: None,
             last_recording: None,
@@ -142,15 +145,14 @@ impl Runtime {
         if let Some(p) = &self.player
             && !p.is_running()
         {
-            self.player = None;
-            self.engine.send(Command::SetPlaybackActive(false));
+            self.stop_playback();
         }
     }
 
     pub fn save_settings(&mut self) {
         self.dirty_settings = None;
         if let Err(e) = config::save_json(&self.paths.settings, &self.settings) {
-            tracing::error!("saving settings: {e}");
+            tracing::error!("설정을 저장하지 못했어요: {e}");
         }
     }
 
@@ -161,7 +163,7 @@ impl Runtime {
             return;
         }
         if let Err(e) = config::save_json(&self.paths.scene_file(&name), &self.scene) {
-            tracing::error!("saving scene: {e}");
+            tracing::error!("씬을 저장하지 못했어요: {e}");
         }
         self.scene_name = Some(name);
         self.save_state();
@@ -192,7 +194,7 @@ impl Runtime {
                 self.scene = s;
                 self.scene_name = Some(name.to_string());
                 self.save_state();
-                tracing::info!("scene '{name}' opened");
+                tracing::info!("씬 '{name}'을(를) 열었어요");
                 self.apply();
             }
             Err(e) => tracing::error!("{e}"),
@@ -263,7 +265,7 @@ impl Runtime {
                     .and_then(|mut a| a.find(SocketAddr::is_ipv4))
                     .map(|a| a.ip());
                 if ip.is_none() {
-                    tracing::warn!("cannot resolve host '{h}'");
+                    tracing::warn!("호스트 '{h}'의 주소를 찾지 못했어요");
                 }
                 (h, ip)
             })
@@ -348,9 +350,13 @@ impl Runtime {
         self.engine.send(Command::SetPaused(paused));
     }
 
-    pub fn start_recording(&mut self, name: String, actors: Vec<u32>, fps: f32) {
+    pub fn start_recording(&mut self, name: String, actors: Vec<u32>, fps: f32) -> anyhow::Result<()> {
+        if self.player.is_some() {
+            anyhow::bail!("재생 중에는 녹화할 수 없어요. 재생을 먼저 멈춰 주세요.");
+        }
         let root = Some(self.recordings_root());
         self.engine.send(Command::StartRecording(RecordRequest { name, actors, fps, tracks: 0, root }));
+        Ok(())
     }
 
     pub fn stop_recording(&mut self) -> Option<SessionResult> {
@@ -379,6 +385,9 @@ impl Runtime {
     }
 
     pub fn play(&mut self, path: &Path) -> anyhow::Result<()> {
+        if self.telemetry.read().recording.active {
+            anyhow::bail!("녹화 중에는 재생할 수 없어요.");
+        }
         self.stop_playback();
         let tracks = if path.extension().is_some_and(|e| e == "orvs") {
             tracks_from_manifest(path, |pid, port| self.targets_for(pid, port))?
@@ -403,25 +412,45 @@ impl Runtime {
             speed: 1.0,
             fx: Default::default(),
         };
+        self.play_tracks = tracks.iter().map(|t| (t.targets.clone(), false)).collect();
         let player = Player::start(tracks, opts)?;
-        self.engine.send(Command::SetPlaybackActive(true));
         self.player = Some(player);
+        self.sync_playback();
         Ok(())
+    }
+
+    /// Hands the engine every address the take sends to; actors elsewhere stay live.
+    /// A muted track sends nothing, so its actor goes back to live input.
+    fn sync_playback(&self) {
+        let targets = self.player.as_ref().map(|_| {
+            self.play_tracks.iter().filter(|(_, muted)| !muted).flat_map(|(t, _)| t.iter().copied()).collect()
+        });
+        self.engine.send(Command::SetPlayback(targets));
     }
 
     pub fn player(&self) -> Option<&Player> {
         self.player.as_ref()
     }
 
-    pub fn player_cmd(&self, cmd: PlayerCmd) {
-        if let Some(p) = &self.player {
-            p.send(cmd);
+    pub fn player_cmd(&mut self, cmd: PlayerCmd) {
+        let Some(p) = &self.player else { return };
+        let changed = match &cmd {
+            PlayerCmd::Mute { track, muted } => self.play_tracks.get_mut(*track).map(|t| t.1 = *muted).is_some(),
+            PlayerCmd::Targets { track, targets } => {
+                self.play_tracks.get_mut(*track).map(|t| t.0 = targets.clone()).is_some()
+            }
+            _ => false,
+        };
+        p.send(cmd);
+        if changed {
+            self.sync_playback();
         }
     }
 
     pub fn stop_playback(&mut self) {
+        self.play_tracks.clear();
         if self.player.take().is_some() {
-            self.engine.send(Command::SetPlaybackActive(false));
+            self.engine.send(Command::SetPlayback(None));
         }
     }
 
@@ -482,6 +511,52 @@ mod tests {
             assert_eq!(rt.scene_name(), Some(name));
             assert!(rt.close().is_none());
         }
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    /// The GUI calls these directly, so the rule the local API enforces lives here too.
+    #[test]
+    fn recording_and_playback_exclude_each_other() {
+        use orvit_core::recording::orv::{OrvHeader, OrvWriter, TRACK_BODY, TrackInfo};
+
+        let n = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_nanos();
+        let dir = std::env::temp_dir().join(format!("orvit-runtime-rec-{n}"));
+        let paths = AppPaths::resolve(Some(dir.clone()));
+        crate::scenes::create(&paths, "A").unwrap();
+        let take = dir.join("t.orv");
+        let header = OrvHeader {
+            version: 1,
+            fps: 60.0,
+            tracks: TrackInfo { bone_names: vec!["Hips".into()], ..Default::default() },
+            total_frames: 0,
+            duration_ms: 0.0,
+            performer_id: 0,
+            performer_name: None,
+            recorded_at: String::new(),
+            meta: None,
+            frame_index_offset: None,
+            data_end_offset: None,
+        };
+        let mut w = OrvWriter::create(&take, header).unwrap();
+        for i in 0..60 {
+            w.push(i as f64 * 1000.0 / 60.0, TRACK_BODY, &[0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0], &[], &[], &[]).unwrap();
+        }
+        w.finalize().unwrap();
+
+        let mut rt = Runtime::open(paths, "A").unwrap();
+        rt.play(&take).unwrap();
+        assert!(rt.start_recording(String::new(), vec![], 60.0).is_err());
+        rt.stop_playback();
+
+        rt.start_recording("r".into(), vec![], 60.0).unwrap();
+        let t0 = Instant::now();
+        while !rt.telemetry().read().recording.active && t0.elapsed() < Duration::from_secs(2) {
+            std::thread::sleep(Duration::from_millis(20));
+        }
+        assert!(rt.telemetry().read().recording.active);
+        assert!(rt.play(&take).is_err());
+        assert!(rt.player().is_none());
+        rt.close();
         let _ = std::fs::remove_dir_all(dir);
     }
 }

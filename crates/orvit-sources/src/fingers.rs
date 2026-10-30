@@ -37,7 +37,7 @@ fn run(ctx: Ctx, cfg: FingerSettings) {
             return;
         }
     };
-    ctx.status(LinkState::Connected, format!("listening on UDP {}", cfg.listen_port));
+    ctx.status(LinkState::Connected, format!("UDP {}에서 받는 중", cfg.listen_port));
 
     let mut performers: HashMap<u32, Performer> = HashMap::new();
     let mut buf = vec![0u8; 65_536];
@@ -54,7 +54,7 @@ fn run(ctx: Ctx, cfg: FingerSettings) {
                     if now.duration_since(*at) < Duration::from_secs(5) {
                         let s = if *side == Side::Left { "L" } else { "R" };
                         let battery =
-                            p.battery.get(side).map(|b| format!(", battery {:.0}%", b * 100.0)).unwrap_or_default();
+                            p.battery.get(side).map(|b| format!(", 배터리 {:.0}%", b * 100.0)).unwrap_or_default();
                         items.push(Discovered {
                             id: *pid,
                             name: if p.name.is_empty() { format!("Performer {pid}") } else { p.name.clone() },
@@ -71,7 +71,7 @@ fn run(ctx: Ctx, cfg: FingerSettings) {
             Recv::Data(n, _) => n,
             Recv::Idle => continue,
             Recv::Fatal(e) => {
-                ctx.status(LinkState::Error(format!("receive failed: {e}")), "");
+                ctx.status(LinkState::Error(format!("받기 실패: {e}")), "");
                 return;
             }
         };
@@ -132,7 +132,7 @@ fn run(ctx: Ctx, cfg: FingerSettings) {
         if res.is_err() {
             decode_errors += 1;
             if decode_errors == 1 || decode_errors % 1000 == 0 {
-                tracing::warn!("fingers: {decode_errors} malformed OSC packets");
+                tracing::warn!("fingers: 깨진 OSC 패킷 {decode_errors}개");
             }
         }
     }

@@ -11,7 +11,7 @@ use std::time::{Duration, Instant};
 
 use crossbeam_channel::Sender;
 use orvit_core::config::{FaceApp, FaceDevice, FaceSettings};
-use orvit_core::face::{FaceProcessor, parse_packet};
+use orvit_core::face::{FaceProcessor, Rejected, parse_packet};
 use orvit_core::frame::{Discovered, DiscoveredKind, LinkState, SourceEvent};
 
 use crate::udp::{Recv, bind_hint, bind_listener, recv};
@@ -31,6 +31,7 @@ struct Sender_ {
     device: Option<u32>,
     last: Instant,
     packets: u64,
+    dropped: u64,
 }
 
 fn run(ctx: Ctx, cfg: FaceSettings) {
@@ -42,7 +43,7 @@ fn run(ctx: Ctx, cfg: FaceSettings) {
             return;
         }
     };
-    ctx.status(LinkState::Connected, format!("listening on UDP {}", cfg.listen_port));
+    ctx.status(LinkState::Connected, format!("UDP {}에서 받는 중", cfg.listen_port));
 
     let devices: Vec<FaceDevice> = cfg.devices.iter().filter(|d| d.enabled).cloned().collect();
     let mut by_ip: HashMap<IpAddr, u32> = HashMap::new();
@@ -82,8 +83,8 @@ fn run(ctx: Ctx, cfg: FaceSettings) {
                     id: s.device.unwrap_or(u32::MAX),
                     name: ip.to_string(),
                     detail: match s.device {
-                        Some(id) => format!("device {id}, {} packets", s.packets),
-                        None => "not assigned to a device".into(),
+                        Some(id) => format!("{id}번 기기, 패킷 {}개", s.packets),
+                        None => "연결된 기기 없음".into(),
                     },
                 })
                 .collect();
@@ -94,7 +95,7 @@ fn run(ctx: Ctx, cfg: FaceSettings) {
             Recv::Data(n, from) => (n, from),
             Recv::Idle => continue,
             Recv::Fatal(e) => {
-                ctx.status(LinkState::Error(format!("receive failed: {e}")), "");
+                ctx.status(LinkState::Error(format!("받기 실패: {e}")), "");
                 return;
             }
         };
@@ -105,27 +106,80 @@ fn run(ctx: Ctx, cfg: FaceSettings) {
                     None
                 } else {
                     let id = free.remove(0);
-                    tracing::info!("face: {ip} bound to device {id}");
+                    tracing::info!("face: {ip}을(를) {id}번 기기로 연결했어요");
                     by_ip.insert(ip, id);
                     Some(id)
                 }
             });
             if device.is_none() {
-                tracing::warn!("face: packets from {ip} ignored (no device configured for it)");
+                tracing::warn!("face: {ip}에서 온 패킷은 무시해요 (이 주소로 설정한 기기가 없어요)");
             }
-            Sender_ { device, last: now, packets: 0 }
+            Sender_ { device, last: now, packets: 0, dropped: 0 }
         });
         entry.last = now;
         entry.packets += 1;
         let Some(device) = entry.device else { continue };
 
-        let text = String::from_utf8_lossy(&buf[..n]);
-        let parsed = parse_packet(&text);
-        if parsed.count == 0 {
-            continue;
-        }
         let proc = processors.entry(device).or_insert_with(|| FaceProcessor::new(cfg.processing.clone()));
+        let parsed = std::str::from_utf8(&buf[..n]).map(parse_packet);
+        let verdict = match &parsed {
+            Ok(p) => proc.admit(p),
+            Err(_) => Err(Rejected::Malformed),
+        };
+        match verdict {
+            Ok(()) => {}
+            Err(Rejected::Empty) => continue,
+            Err(why) => {
+                entry.dropped += 1;
+                if entry.dropped == 1 || entry.dropped % 1000 == 0 {
+                    let why = if why == Rejected::Short { "블렌드셰이프가 빠짐" } else { "형식이 깨짐" };
+                    tracing::warn!("face: {ip}에서 온 깨진 패킷 {}개를 버렸어요 ({why})", entry.dropped);
+                }
+                continue;
+            }
+        }
+        let Ok(parsed) = parsed else { continue };
         let frame = proc.process(&parsed, now);
         ctx.emit(SourceEvent::Face { device, frame, at: now });
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::net::UdpSocket;
+
+    /// A broken packet between good ones produces no frame, over real UDP.
+    #[test]
+    fn broken_packets_never_become_frames() {
+        let port = UdpSocket::bind("127.0.0.1:0").unwrap().local_addr().unwrap().port();
+        let mut cfg = FaceSettings { enabled: true, listen_port: port, ..Default::default() };
+        cfg.devices.push(FaceDevice { app: FaceApp::Passive, ..Default::default() });
+        let (tx, rx) = crossbeam_channel::unbounded();
+        let src = spawn(cfg, tx);
+        let phone = UdpSocket::bind("127.0.0.1:0").unwrap();
+        let full: String = orvit_vmc::arkit::ARKIT_52.iter().map(|n| format!("{n}&50|")).collect();
+        let packets = [
+            full.as_bytes().to_vec(),
+            b"jawOpen&50|mouthClose&5".to_vec(),
+            b"jawOpen&5\xff0|mouthClose&50".to_vec(),
+            full[..200].as_bytes().to_vec(),
+            full.as_bytes().to_vec(),
+        ];
+        for p in &packets {
+            phone.send_to(p, ("127.0.0.1", port)).unwrap();
+            std::thread::sleep(Duration::from_millis(20));
+        }
+        let mut frames = 0;
+        let deadline = Instant::now() + Duration::from_secs(2);
+        while frames < 2 && Instant::now() < deadline {
+            if let Ok(SourceEvent::Face { .. }) = rx.recv_timeout(Duration::from_millis(100)) {
+                frames += 1;
+            }
+        }
+        std::thread::sleep(Duration::from_millis(100));
+        frames += rx.try_iter().filter(|e| matches!(e, SourceEvent::Face { .. })).count();
+        drop(src);
+        assert_eq!(frames, 2, "only the two whole packets");
     }
 }

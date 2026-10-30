@@ -122,7 +122,7 @@ impl Api {
         let path = paths
             .iter()
             .find(|p| p.is_file())
-            .ok_or_else(|| "CMVrpn.dll not found (set its path in ChingMu settings)".to_string())?;
+            .ok_or_else(|| "CMVrpn.dll을 찾지 못했어요 (ChingMu 설정에서 경로를 지정해 주세요)".to_string())?;
         API.get_or_init(|| unsafe { Api::load(path) }).as_ref().map_err(|e| e.clone())
     }
 

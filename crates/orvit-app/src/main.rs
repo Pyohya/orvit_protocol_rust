@@ -126,7 +126,7 @@ fn main() -> anyhow::Result<()> {
     let app = || {
         let paths = AppPaths::resolve(cli.data_dir.clone());
         let logs = logging::init(&paths.logs, cli.verbose);
-        tracing::info!("Orvit Protocol {} — data: {}", env!("CARGO_PKG_VERSION"), paths.data.display());
+        tracing::info!("Orvit Protocol {} 시작, 데이터 폴더: {}", env!("CARGO_PKG_VERSION"), paths.data.display());
         (paths, logs)
     };
 
@@ -215,9 +215,9 @@ fn main() -> anyhow::Result<()> {
             let mut rt = Runtime::new(paths)?;
             let notes = rt.import_legacy(&dir);
             for n in notes {
-                println!("note: {n}");
+                println!("참고: {n}");
             }
-            println!("imported settings and {} scene(s) from {}", rt.paths.list_scenes().len(), dir.display());
+            println!("{}에서 설정과 씬 {}개를 가져왔어요", dir.display(), rt.paths.list_scenes().len());
             rt.shutdown();
             Ok(())
         }
@@ -225,7 +225,7 @@ fn main() -> anyhow::Result<()> {
             let t = orvit_core::recording::OrvTake::load(&take)?;
             let out = out.unwrap_or_else(|| take.with_extension("bvh"));
             let frames = orvit_core::recording::bvh::export(&t, fps, &out)?;
-            println!("wrote {} ({frames} frames)", out.display());
+            println!("BVH로 내보냈어요: {} ({frames} 프레임)", out.display());
             Ok(())
         }
         Some(Cmd::ExportFbx { take, out, fps, character }) => {
@@ -251,7 +251,7 @@ fn main() -> anyhow::Result<()> {
         Some(Cmd::Monitor { port }) => {
             let m = monitor::Monitor::start(port);
             let stop = ctrlc_flag();
-            println!("listening on UDP {port}; Ctrl+C to stop");
+            println!("UDP {port}에서 받는 중이에요. 멈추려면 Ctrl+C를 누르세요");
             while !stop.load(Ordering::Relaxed) {
                 std::thread::sleep(Duration::from_secs(1));
                 let s = m.stats.lock().clone();
@@ -259,7 +259,7 @@ fn main() -> anyhow::Result<()> {
                     anyhow::bail!("{e}");
                 }
                 println!(
-                    "{:>6.1} pkt/s  {:>8} pkts  max {:>5} B  frame gap {:>5.1} ms (max {:>5.1})  bones {}  blends {}  trackers {}  malformed {}",
+                    "{:>6.1} pkt/s  패킷 {:>8}  최대 {:>5} B  프레임 간격 {:>5.1} ms (최대 {:>5.1})  본 {}  블렌드 {}  트래커 {}  깨진 패킷 {}",
                     s.pps,
                     s.datagrams,
                     s.max_datagram,
@@ -275,7 +275,7 @@ fn main() -> anyhow::Result<()> {
         }
         Some(Cmd::TestSignal { to, fps }) => {
             let _sig = testsignal::TestSignal::start(to, fps)?;
-            println!("sending test signal to {to} at {fps} fps; Ctrl+C to stop");
+            println!("{to}로 테스트 신호를 {fps} fps로 보내는 중이에요. 멈추려면 Ctrl+C를 누르세요");
             let stop = ctrlc_flag();
             while !stop.load(Ordering::Relaxed) {
                 std::thread::sleep(Duration::from_millis(200));
@@ -313,7 +313,7 @@ fn headless(paths: AppPaths, logs: orvit_core::logbuf::LogBuffer, scene: Option<
         rt.open_scene(&s);
     }
     let stop = ctrlc_flag();
-    tracing::info!("running headless with scene {:?}; Ctrl+C to stop", rt.scene_name());
+    tracing::info!("창 없이 실행 중이에요 (씬: {}). 멈추려면 Ctrl+C를 누르세요", rt.scene_name().unwrap_or("없음"));
     // 로컬 API로 씬을 닫고 다시 열 수 있어서 런타임은 호스트가 갖는다
     let api_cfg = rt.settings().api.clone();
     let host = Arc::new(api::HeadlessHost::new(paths, logs, Some(rt)));
@@ -328,12 +328,9 @@ fn headless(paths: AppPaths, logs: orvit_core::logbuf::LogBuffer, scene: Option<
         if tick % 20 == 0 {
             let t = rt.telemetry();
             let t = t.read();
-            let actors: Vec<String> = t
-                .actors
-                .iter()
-                .map(|a| format!("{}[body {:.0}Hz face {:.0}Hz]", a.name, a.body_hz, a.face_hz))
-                .collect();
-            tracing::info!("{} datagrams, {} errors; {}", t.datagrams, t.send_errors, actors.join(" "));
+            let actors: Vec<String> =
+                t.actors.iter().map(|a| format!("{}[몸 {:.0}Hz 얼굴 {:.0}Hz]", a.name, a.body_hz, a.face_hz)).collect();
+            tracing::info!("보낸 패킷 {}개, 오류 {}개; {}", t.datagrams, t.send_errors, actors.join(" "));
         }
     }
     server.stop();
