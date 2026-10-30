@@ -2,10 +2,11 @@
 // designed and reviewed without the app. Nothing here is used inside Tauri.
 // `?demo` swaps in a three-performer studio setup for product screenshots.
 
-import type { Account, LogLine, Scene, SceneSummary, Settings, Skeleton, Take, Telemetry } from "./types";
+import type { Account, License, LogLine, Scene, SceneSummary, Settings, Skeleton, Take, Telemetry } from "./types";
 import { mockCurves } from "./mock-curves";
 
 const now = () => Math.floor(Date.now() / 1000);
+const clone = <T>(v: T): T => JSON.parse(JSON.stringify(v));
 
 const settings: Settings = {
   version: 1,
@@ -44,7 +45,24 @@ let scene: Scene = {
   ],
 };
 
-let account: Account = { email: null, signed_in_at: 0, license: null };
+const SIGNED_OUT: Account = {
+  email: null, last_email: null, signed_in_at: 0, licensed: false, license: null, activation_id: null,
+  valid_until: null, checked_at: 0, offline: null, problem: null, machine_name: "STREAM-PC", site: "http://localhost:4321",
+};
+let account: Account = { ...SIGNED_OUT };
+// 이 계정의 라이선스. 키를 넣으면 생기고, 다른 PC 하나가 이미 쓰고 있다
+let mockLicense: License | null = null;
+const newLicense = (): License => ({
+  id: "lic-1", key_hint: "****-****-****-4RWA", plan: "standard", seats: 2, status: "active", expires_at: null,
+  activations: [{ id: "act-other", machine_name: "SUB-PC", activated_at: now() - 86400 * 40, last_seen_at: now() - 86400 * 3, this_machine: false }],
+});
+const activateHere = (): Account => {
+  mockLicense ??= newLicense();
+  if (!mockLicense.activations.some((x) => x.this_machine))
+    mockLicense.activations.push({ id: "act-here", machine_name: "STREAM-PC", activated_at: now(), last_seen_at: now(), this_machine: true });
+  account = { ...account, licensed: true, license: clone(mockLicense), activation_id: "act-here", valid_until: now() + 14 * 86400, checked_at: now(), problem: null };
+  return clone(account);
+};
 let scenes: SceneSummary[] = [
   { name: "E2E", actors: ["Kim"], ports: [39610], modified: now() - 3600, error: null },
   { name: "라이브 방송", actors: ["Kim", "Lee"], ports: [39539, 39540], modified: now() - 86400 * 2, error: null },
@@ -90,7 +108,8 @@ if (DEMO) {
       outputs: [{ port: c.port }],
     })),
   };
-  account = { email: "studio@orvit.app", signed_in_at: now() - 86400, license: { key: "ORVT-7K2M-QX9D-4RWA", edition: "Studio", activated_at: now() - 86400 * 20 } };
+  account = { ...SIGNED_OUT, email: "studio@orvit.app", last_email: "studio@orvit.app", signed_in_at: now() - 86400 };
+  activateHere();
   scenes = [
     { name: "라이브 방송 0412", actors: CAST.map((c) => c.name), ports: [39539, 39540, 39541], modified: now() - 900, error: null },
     { name: "콜라보 리허설", actors: ["하루", "미오", "린", "소라"], ports: [39539, 39540, 39541, 39542], modified: now() - 86400, error: null },
@@ -255,7 +274,6 @@ function telemetry(): Telemetry {
   };
 }
 
-const clone = <T>(v: T): T => JSON.parse(JSON.stringify(v));
 
 export const mock = {
   async invoke(cmd: string, a: Record<string, unknown> = {}): Promise<unknown> {
@@ -266,14 +284,28 @@ export const mock = {
       case "local_ips": return ["192.168.0.12"];
       case "list_models": return ["RAYNOS-chan-1.0.4-Studio.json"];
       case "account_get": return clone(account);
-      case "account_sign_in":
-        account = { ...account, email: (a.email as string) || "dev@orvit.local", signed_in_at: now() };
-        return clone(account);
+      case "account_sign_up":
+      case "account_sign_in": {
+        const email = (a.email as string) || "dev@orvit.local";
+        account = { ...SIGNED_OUT, email, last_email: email, signed_in_at: now() };
+        return mockLicense?.activations.some((x) => x.this_machine) ? activateHere() : clone(account);
+      }
+      case "account_sign_out": account = { ...SIGNED_OUT, last_email: account.email }; return clone(account);
+      case "account_licenses": return mockLicense ? [clone(mockLicense)] : [];
       case "account_activate":
-        account = { ...account, license: { key: "DEV0-0000-0000-0000", edition: "개발용 임시 라이선스", activated_at: now() } };
+      case "account_activate_owned":
+        if (mockLicense && mockLicense.activations.length >= mockLicense.seats && !mockLicense.activations.some((x) => x.this_machine))
+          throw "이 라이선스는 PC 2대까지 쓸 수 있어요. 다른 PC에서 먼저 해제해 주세요.";
+        return activateHere();
+      case "account_deactivate":
+        if (mockLicense) mockLicense.activations = mockLicense.activations.filter((x) => !x.this_machine);
+        account = { ...account, licensed: false, license: null, activation_id: null, valid_until: null };
         return clone(account);
-      case "account_sign_out": account = { email: null, signed_in_at: 0, license: null }; return clone(account);
-      case "account_deactivate": account = { ...account, license: null }; return clone(account);
+      case "account_release":
+        if (mockLicense) mockLicense.activations = mockLicense.activations.filter((x) => x.id !== a.activationId);
+        if (account.license && mockLicense) account = { ...account, license: clone(mockLicense) };
+        return clone(account);
+      case "account_refresh": account = { ...account, checked_at: now(), offline: null }; return clone(account);
       case "scenes_list": return clone(scenes);
       case "scene_last": return DEMO ? scene.name : "E2E";
       case "scene_create": {
@@ -287,7 +319,7 @@ export const mock = {
       case "scene_delete": scenes = scenes.filter((s) => s.name !== a.name); return null;
       case "scene_open":
         if (!account.email) throw "로그인이 필요합니다.";
-        if (!account.license) throw "라이선스 등록이 필요합니다.";
+        if (!account.licensed) throw "라이선스 등록이 필요합니다.";
         scene = { ...scene, name: String(a.name) };
         return null;
       case "scene_close": playing = null; return null;

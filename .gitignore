@@ -17,3 +17,8 @@
 # local tool settings
 /.claude/
 *.tsbuildinfo
+
+# 비밀값(.env)은 커밋하지 않는다
+.env
+.env.*
+!.env.example

@@ -6,7 +6,7 @@ use orvit_core::logbuf::LogBuffer;
 use parking_lot::{Mutex, MutexGuard};
 use serde_json::{Value, json};
 
-use crate::account::Account;
+use crate::account::{Accounts, Status};
 use crate::paths::AppPaths;
 use crate::runtime::Runtime;
 
@@ -48,11 +48,11 @@ pub trait Host: Send + Sync + 'static {
     fn changed(&self, change: Change);
 }
 
-pub fn account_json(acc: &Account) -> Value {
+pub fn account_json(acc: &Status) -> Value {
     json!({
-        "signed_in": acc.signed_in(),
-        "licensed": acc.licensed(),
-        "edition": acc.license.as_ref().map(|l| l.edition.clone()),
+        "signed_in": acc.email.is_some(),
+        "licensed": acc.licensed,
+        "edition": acc.license.as_ref().map(|l| l.plan.clone()),
     })
 }
 
@@ -97,7 +97,7 @@ impl Host for HeadlessHost {
     }
 
     fn account(&self) -> Value {
-        account_json(&Account::load(&self.paths))
+        account_json(&Accounts::open(&self.paths).status())
     }
 
     fn changed(&self, change: Change) {

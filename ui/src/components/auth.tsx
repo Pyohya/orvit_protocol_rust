@@ -1,9 +1,11 @@
-// 로그인, 라이선스 등록 모달. 아직 검증 없이 뭘 넣어도 통과 (crates/orvit-app/src/account.rs)
+// 로그인(가입), 라이선스 등록 모달. 계정은 Neon Auth, 라이선스는 라이선스 서버 (crates/orvit-app/src/account)
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { Eye, EyeOff, X } from "lucide-react";
 import { api } from "../lib/api";
 import { errText, useApp } from "../lib/store";
+import type { Account, License } from "../lib/types";
+import { day, planLabel, seatText } from "./account";
 import { Bubble, MASCOT } from "./chrome";
 import { Button, cx, IconButton, Input } from "./ui";
 import logo from "../assets/logo-mark.png";
@@ -12,20 +14,64 @@ function Backdrop({ children }: { children: React.ReactNode }) {
   return <div className="animate-fade-in fixed inset-x-0 top-11 bottom-0 z-50 flex items-center justify-center bg-black/60">{children}</div>;
 }
 
+function Field({
+  label,
+  value,
+  onChange,
+  type = "text",
+  placeholder,
+  autoFocus,
+  onFocus,
+  onBlur,
+  right,
+}: {
+  label: string;
+  value: string;
+  onChange(v: string): void;
+  type?: string;
+  placeholder: string;
+  autoFocus?: boolean;
+  onFocus?(): void;
+  onBlur?(): void;
+  right?: React.ReactNode;
+}) {
+  return (
+    <label className="flex h-12 items-center gap-4 px-4">
+      <span className="w-14 shrink-0 text-fg-3">{label}</span>
+      <input
+        autoFocus={autoFocus}
+        type={type}
+        value={value}
+        onChange={(e) => onChange(e.target.value)}
+        onFocus={onFocus}
+        onBlur={onBlur}
+        placeholder={placeholder}
+        className="min-w-0 flex-1 bg-transparent text-fg-2 outline-none placeholder:text-fg-4"
+      />
+      {right}
+    </label>
+  );
+}
+
 // bilibili 로그인 화면 참고. 비밀번호 칸에 포커스가 있으면 캐릭터가 눈을 가린다
 export function LoginModal() {
-  const { setAccount, authDone, authCancel } = useApp();
-  const [email, setEmail] = useState("");
+  const { account, setAccount, authDone, authCancel } = useApp();
+  const [mode, setMode] = useState<"login" | "signup">("login");
+  const [email, setEmail] = useState(account.last_email ?? "");
   const [password, setPassword] = useState("");
+  const [again, setAgain] = useState("");
   const [show, setShow] = useState(false);
   const [pwFocus, setPwFocus] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  const signup = mode === "signup";
 
   const submit = async () => {
+    if (signup && password !== again) return setError("비밀번호가 서로 달라요.");
     setBusy(true);
+    setError(null);
     try {
-      setAccount(await api.signIn(email, password));
+      setAccount(await (signup ? api.signUp(email, password) : api.signIn(email, password)));
       authDone();
     } catch (e) {
       setError(errText(e));
@@ -33,11 +79,22 @@ export function LoginModal() {
       setBusy(false);
     }
   };
-  const line = error ? "어라, 다시 해 볼까요?" : pwFocus ? "안 봐요, 안 봐!" : "어서 와요!";
+  const switchTo = (m: "login" | "signup") => {
+    setMode(m);
+    setError(null);
+    setAgain("");
+  };
+  const line = error ? "어라, 다시 해 볼까요?" : busy ? "확인하는 중…" : pwFocus ? "안 봐요, 안 봐!" : signup ? "처음이군요, 반가워요!" : "어서 와요!";
+  const eye = (
+    <button type="button" onClick={() => setShow(!show)} className="text-fg-3 hover:text-fg-2" title={show ? "비밀번호 가리기" : "비밀번호 보기"}>
+      {show ? <Eye size={16} /> : <EyeOff size={16} />}
+    </button>
+  );
 
   return (
     <Backdrop>
-      <div className="animate-pop-in relative h-[540px] w-[800px] overflow-hidden rounded-xl bg-raised shadow-pop">
+      {/* 가입은 칸이 하나 더 있어서 그만큼(49px) 키운다. 아래 캐릭터가 문구를 가리지 않게 */}
+      <div className={cx("animate-pop-in relative w-[800px] overflow-hidden rounded-xl bg-raised shadow-pop", signup ? "h-[589px]" : "h-[540px]")}>
         <IconButton label="닫기" onClick={authCancel} className="absolute top-3 right-3 z-10">
           <X size={16} />
         </IconButton>
@@ -60,47 +117,53 @@ export function LoginModal() {
               submit();
             }}
           >
-            <h2 className="text-lg font-semibold text-fg">로그인</h2>
-            <p className="mt-1 text-desc">씬을 만들고 열려면 로그인해요.</p>
+            <h2 className="text-lg font-semibold text-fg">{signup ? "회원가입" : "로그인"}</h2>
+            <p className="mt-1 text-desc">{signup ? "이메일로 가입해요. 비밀번호는 8자 이상이에요." : "씬을 만들고 열려면 로그인해요."}</p>
             <div className="mt-6 overflow-hidden rounded-lg border border-line-strong bg-well shadow-low transition-colors focus-within:border-[#5e69d1]">
-              <label className="flex h-12 items-center gap-4 px-4">
-                <span className="w-14 shrink-0 text-fg-3">이메일</span>
-                <input
-                  autoFocus
-                  value={email}
-                  onChange={(e) => setEmail(e.target.value)}
-                  placeholder="이메일을 입력하세요"
-                  className="min-w-0 flex-1 bg-transparent text-fg-2 outline-none placeholder:text-fg-4"
-                />
-              </label>
+              <Field autoFocus={!email} label="이메일" value={email} onChange={setEmail} placeholder="이메일을 입력하세요" />
               <div className="h-px bg-line" />
-              <label className="flex h-12 items-center gap-4 px-4">
-                <span className="w-14 shrink-0 text-fg-3">비밀번호</span>
-                <input
-                  type={show ? "text" : "password"}
-                  value={password}
-                  onChange={(e) => setPassword(e.target.value)}
-                  onFocus={() => setPwFocus(true)}
-                  onBlur={() => setPwFocus(false)}
-                  placeholder="비밀번호를 입력하세요"
-                  className="min-w-0 flex-1 bg-transparent text-fg-2 outline-none placeholder:text-fg-4"
-                />
-                <button type="button" onClick={() => setShow(!show)} className="text-fg-3 hover:text-fg-2" title={show ? "비밀번호 가리기" : "비밀번호 보기"}>
-                  {show ? <Eye size={16} /> : <EyeOff size={16} />}
-                </button>
-              </label>
+              <Field
+                autoFocus={!!email}
+                label="비밀번호"
+                type={show ? "text" : "password"}
+                value={password}
+                onChange={setPassword}
+                onFocus={() => setPwFocus(true)}
+                onBlur={() => setPwFocus(false)}
+                placeholder={signup ? "8자 이상" : "비밀번호를 입력하세요"}
+                right={eye}
+              />
+              {signup && (
+                <>
+                  <div className="h-px bg-line" />
+                  <Field
+                    label="한 번 더"
+                    type={show ? "text" : "password"}
+                    value={again}
+                    onChange={setAgain}
+                    onFocus={() => setPwFocus(true)}
+                    onBlur={() => setPwFocus(false)}
+                    placeholder="비밀번호를 한 번 더 입력하세요"
+                  />
+                </>
+              )}
             </div>
             <div className="mt-5 grid grid-cols-2 gap-3">
-              <Button type="button" size="lg" variant="secondary" onClick={submit} disabled={busy}>
-                회원가입
+              <Button type="button" size="lg" variant="secondary" onClick={() => switchTo(signup ? "login" : "signup")} disabled={busy}>
+                {signup ? "로그인으로" : "회원가입"}
               </Button>
               <Button type="submit" size="lg" variant="primary" disabled={busy}>
-                로그인
+                {signup ? "가입하기" : "로그인"}
               </Button>
             </div>
-            {error && <p className="mt-3 text-sm text-err">{error}</p>}
+            {error && <p className="mt-3 text-sm break-keep text-err">{error}</p>}
+            {!signup && account.site && (
+              <button type="button" className="mt-3 self-start text-sm text-link hover:underline" onClick={() => api.openPath(`${account.site}/forgot-password`)}>
+                비밀번호를 잊었어요
+              </button>
+            )}
             <p className="mt-5 text-xs leading-relaxed text-desc">
-              개발용 임시 로그인이에요. 서버 확인 없이 통과하고, 비워 두고 눌러도 돼요. 로그인하면 이용약관과 개인정보 처리방침에 동의하는 것으로 봐요.
+              {signup ? "가입하면" : "로그인하면"} 이용약관과 개인정보 처리방침에 동의하는 것으로 봐요.
             </p>
           </form>
         </div>
@@ -123,32 +186,74 @@ function Peek({ side, cover }: { side: "left" | "right"; cover: boolean }) {
   );
 }
 
+function licenseState(l: License): string | null {
+  if (l.status === "suspended") return "정지됨";
+  if (l.status === "revoked") return "취소됨";
+  if (l.expires_at && l.expires_at * 1000 <= Date.now()) return "기간 끝남";
+  return null;
+}
+
 export function LicenseModal() {
   const { account, setAccount, authDone, authCancel } = useApp();
   const [key, setKey] = useState("");
   const [error, setError] = useState<string | null>(null);
-  const submit = async () => {
+  const [busy, setBusy] = useState(false);
+  // 이 계정에 이미 있는 라이선스. 다른 PC에서 쓰던 것도 키 없이 고를 수 있다
+  const [owned, setOwned] = useState<License[]>([]);
+  const [confirm, setConfirm] = useState<string | null>(null);
+  const load = () =>
+    api
+      .licenses()
+      .then(setOwned)
+      .catch(() => setOwned([]));
+  useEffect(() => {
+    void load();
+  }, []);
+
+  const act = async (f: () => Promise<Account>) => {
+    setBusy(true);
+    setError(null);
     try {
-      setAccount(await api.activate(key));
-      authDone();
+      const a = await f();
+      setAccount(a);
+      if (a.licensed) authDone();
     } catch (e) {
       setError(errText(e));
+      // 자리가 찼으면 어느 PC가 쓰고 있는지 바로 보이게
+      void load();
+    } finally {
+      setBusy(false);
+    }
+  };
+  const release = async (id: string) => {
+    setConfirm(null);
+    setBusy(true);
+    try {
+      setAccount(await api.release(id));
+      await load();
+      setError(null);
+    } catch (e) {
+      setError(errText(e));
+    } finally {
+      setBusy(false);
     }
   };
   const format = (k: string) =>
     k
       .toUpperCase()
       .replace(/[^A-Z0-9]/g, "")
+      .slice(0, 16)
       .match(/.{1,4}/g)
       ?.join("-") ?? "";
+
   return (
     <Backdrop>
       <form
         onSubmit={(e) => {
           e.preventDefault();
-          submit();
+          void act(() => api.activate(key));
         }}
-        className="animate-pop-in relative w-[440px] rounded-xl bg-raised p-6 shadow-pop"
+        className="animate-pop-in relative w-[480px] rounded-xl bg-raised p-6 shadow-pop"
       >
         <IconButton label="닫기" type="button" onClick={authCancel} className="absolute top-3 right-3">
           <X size={16} />
@@ -167,7 +272,55 @@ export function LicenseModal() {
             다른 계정
           </button>
         </p>
-        <label className="mt-6 block text-sm font-medium text-fg">라이선스 키</label>
+
+        {owned.length > 0 && (
+          <>
+            <div className="mt-6 text-sm font-medium text-fg">이 계정의 라이선스</div>
+            <div className="mt-2 max-h-[232px] divide-y divide-edge-soft overflow-y-auto rounded-lg bg-well shadow-low">
+              {owned.map((l) => {
+                const state = licenseState(l);
+                const full = l.activations.length >= l.seats;
+                return (
+                  <div key={l.id} className="px-3 py-2.5">
+                    <div className="flex h-7 items-center gap-3">
+                      <span className="min-w-0 flex-1 truncate text-fg-2">
+                        {planLabel(l.plan)} <span className="num text-fg-3">{l.key_hint.slice(-4)}</span>
+                      </span>
+                      <span className="text-sm text-fg-3">{state ?? `${seatText(l)}${l.expires_at ? ` · ${day(l.expires_at)}까지` : ""}`}</span>
+                      {!state && !full && (
+                        <Button type="button" size="sm" variant="primary" disabled={busy} onClick={() => act(() => api.activateOwned(l.id))}>
+                          이 PC에 등록
+                        </Button>
+                      )}
+                    </div>
+                    {!state && full &&
+                      l.activations.map((x) => (
+                        <div key={x.id} className="flex h-8 items-center gap-3 pl-3 text-sm">
+                          <span className="min-w-0 flex-1 truncate text-fg-3">
+                            {x.machine_name || "이름 없는 PC"} · 마지막 확인 {day(x.last_seen_at)}
+                          </span>
+                          {confirm === x.id ? (
+                            <Button type="button" size="sm" variant="danger" disabled={busy} onClick={() => release(x.id)}>
+                              해제할까요?
+                            </Button>
+                          ) : (
+                            <Button type="button" size="sm" disabled={busy} onClick={() => setConfirm(x.id)}>
+                              해제
+                            </Button>
+                          )}
+                        </div>
+                      ))}
+                  </div>
+                );
+              })}
+            </div>
+            {owned.some((l) => !licenseState(l) && l.activations.length >= l.seats) && (
+              <p className="mt-2 text-sm break-keep text-desc">자리가 다 찼어요. 더 안 쓰는 PC를 해제하면 이 PC에 등록할 수 있어요.</p>
+            )}
+          </>
+        )}
+
+        <label className="mt-6 block text-sm font-medium text-fg">{owned.length > 0 ? "새 라이선스 키" : "라이선스 키"}</label>
         <Input
           autoFocus
           value={key}
@@ -175,13 +328,13 @@ export function LicenseModal() {
           placeholder="XXXX-XXXX-XXXX-XXXX"
           className="num mt-2 h-9 w-full tracking-wider"
         />
-        {error && <p className="mt-2 text-sm text-err">{error}</p>}
-        <p className="mt-3 text-sm break-keep text-desc">구매 메일로 받은 키를 입력해요. 지금은 개발용이라 키 없이 눌러도 임시 라이선스로 등록돼요.</p>
+        {error && <p className="mt-2 text-sm break-keep text-err">{error}</p>}
+        <p className="mt-3 text-sm break-keep text-desc">구매 메일로 받은 키를 입력해요. 등록한 키는 이 계정에 남아서, 다른 PC에서는 키 없이 고를 수 있어요.</p>
         <div className="mt-6 flex justify-end gap-2">
           <Button type="button" variant="ghost" onClick={authCancel}>
             나중에
           </Button>
-          <Button type="submit" variant="primary">
+          <Button type="submit" variant="primary" disabled={busy || key.length < 19}>
             등록
           </Button>
         </div>

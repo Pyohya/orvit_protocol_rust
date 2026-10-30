@@ -52,7 +52,7 @@ impl Host for GuiHost {
     }
 
     fn account(&self) -> Value {
-        api::account_json(&self.state().account.lock())
+        api::account_json(&self.state().account.status())
     }
 
     fn changed(&self, change: Change) {

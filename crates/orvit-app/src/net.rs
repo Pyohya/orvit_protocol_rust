@@ -1,15 +1,27 @@
-//! 업데이트 확인용 HTTPS GET. Windows에 들어 있는 WinHTTP를 써서 TLS 크레이트 없이 간다.
-//! 프록시는 시스템 설정(WinHTTP 자동 프록시)을 따른다.
+//! 업데이트 확인과 계정 서버용 HTTP(S). Windows에 들어 있는 WinHTTP를 써서 TLS 크레이트 없이 간다.
+//! 프록시는 시스템 설정(WinHTTP 자동 프록시)을 따른다. 요청마다 세션을 새로 열어서 쿠키가 남지 않는다.
 
 use std::time::Duration;
 
 pub struct Response {
     pub status: u16,
     pub body: String,
+    /// 응답 헤더. 이름은 소문자
+    pub headers: Vec<(String, String)>,
+}
+
+impl Response {
+    pub fn header_all<'a>(&'a self, name: &'a str) -> impl Iterator<Item = &'a str> + 'a {
+        self.headers.iter().filter(move |(k, _)| k == name).map(|(_, v)| v.as_str())
+    }
+}
+
+pub fn get(url: &str, headers: &[(&str, &str)], timeout: Duration) -> Result<Response, String> {
+    request("GET", url, headers, None, timeout)
 }
 
 #[cfg(windows)]
-pub fn get(url: &str, headers: &[(&str, &str)], timeout: Duration) -> Result<Response, String> {
+pub fn request(method: &str, url: &str, headers: &[(&str, &str)], body: Option<&[u8]>, timeout: Duration) -> Result<Response, String> {
     use std::ffi::c_void;
     use windows_sys::Win32::Networking::WinHttp::*;
 
@@ -54,7 +66,7 @@ pub fn get(url: &str, headers: &[(&str, &str)], timeout: Duration) -> Result<Res
         if conn.0.is_null() {
             return Err(last_error("연결"));
         }
-        let verb = wide("GET");
+        let verb = wide(method);
         let path_w = wide(path);
         let flags = if secure { WINHTTP_FLAG_SECURE } else { 0 };
         let req = Handle(WinHttpOpenRequest(conn.0, verb.as_ptr(), path_w.as_ptr(), std::ptr::null(), std::ptr::null(), std::ptr::null(), flags));
@@ -65,7 +77,11 @@ pub fn get(url: &str, headers: &[(&str, &str)], timeout: Duration) -> Result<Res
             let line = wide(&format!("{k}: {v}"));
             WinHttpAddRequestHeaders(req.0, line.as_ptr(), u32::MAX, WINHTTP_ADDREQ_FLAG_ADD | WINHTTP_ADDREQ_FLAG_REPLACE);
         }
-        if WinHttpSendRequest(req.0, std::ptr::null(), 0, std::ptr::null(), 0, 0, 0) == 0 {
+        let (data, len) = match body {
+            Some(b) => (b.as_ptr() as *const c_void, b.len() as u32),
+            None => (std::ptr::null(), 0),
+        };
+        if WinHttpSendRequest(req.0, std::ptr::null(), 0, data, len, len, 0) == 0 {
             return Err(last_error("요청 보내기"));
         }
         if WinHttpReceiveResponse(req.0, std::ptr::null_mut()) == 0 {
@@ -81,6 +97,7 @@ pub fn get(url: &str, headers: &[(&str, &str)], timeout: Duration) -> Result<Res
             &mut size,
             std::ptr::null_mut(),
         );
+        let resp_headers = raw_headers(req.0);
         let mut body = Vec::new();
         loop {
             let mut avail: u32 = 0;
@@ -105,11 +122,37 @@ pub fn get(url: &str, headers: &[(&str, &str)], timeout: Duration) -> Result<Res
                 break;
             }
         }
-        Ok(Response { status: status as u16, body: String::from_utf8_lossy(&body).into_owned() })
+        Ok(Response { status: status as u16, body: String::from_utf8_lossy(&body).into_owned(), headers: resp_headers })
     }
 }
 
+#[cfg(windows)]
+unsafe fn raw_headers(req: *mut std::ffi::c_void) -> Vec<(String, String)> {
+    use windows_sys::Win32::Networking::WinHttp::*;
+    let mut size: u32 = 0;
+    // 처음엔 크기만 묻는다
+    unsafe {
+        WinHttpQueryHeaders(req, WINHTTP_QUERY_RAW_HEADERS_CRLF, std::ptr::null(), std::ptr::null_mut(), &mut size, std::ptr::null_mut());
+    }
+    if size == 0 {
+        return Vec::new();
+    }
+    let mut buf = vec![0u16; size as usize / 2 + 1];
+    let ok = unsafe {
+        WinHttpQueryHeaders(req, WINHTTP_QUERY_RAW_HEADERS_CRLF, std::ptr::null(), buf.as_mut_ptr().cast(), &mut size, std::ptr::null_mut())
+    };
+    if ok == 0 {
+        return Vec::new();
+    }
+    let raw = String::from_utf16_lossy(&buf[..size as usize / 2]);
+    // 첫 줄은 상태 줄
+    raw.lines()
+        .skip(1)
+        .filter_map(|l| l.split_once(':').map(|(k, v)| (k.trim().to_ascii_lowercase(), v.trim().to_string())))
+        .collect()
+}
+
 #[cfg(not(windows))]
-pub fn get(_url: &str, _headers: &[(&str, &str)], _timeout: Duration) -> Result<Response, String> {
-    Err("업데이트 확인은 Windows에서만 돼요".into())
+pub fn request(_method: &str, _url: &str, _headers: &[(&str, &str)], _body: Option<&[u8]>, _timeout: Duration) -> Result<Response, String> {
+    Err("네트워크 요청은 Windows에서만 돼요".into())
 }

@@ -37,9 +37,13 @@ ctrlc = "3"
 httparse = "1"
 getrandom = "0.3"
 toml_edit = "0.25"
+# 라이선스 임대 서명 확인 (account/lease.rs)
+ed25519-dalek = { version = "3", default-features = false }
+base64 = "0.22"
+sha2 = "0.10"
 
 [target.'cfg(windows)'.dependencies]
-windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_Media", "Win32_Networking_WinHttp", "Win32_System_Console", "Win32_System_Registry", "Win32_System_Threading", "Win32_System_Time", "Win32_UI_WindowsAndMessaging"] }
+windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_Media", "Win32_Networking_WinHttp", "Win32_Security_Credentials", "Win32_System_Console", "Win32_System_Registry", "Win32_System_Threading", "Win32_System_Time", "Win32_UI_WindowsAndMessaging"] }
 
 [build-dependencies]
 tauri-build = { version = "2", features = [] }

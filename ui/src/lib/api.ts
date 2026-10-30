@@ -4,6 +4,7 @@
 import type {
   Account,
   AgentClient,
+  License,
   ApiStatus,
   CliPathStatus,
   UpdateStatus,
@@ -54,10 +55,17 @@ export const api = {
   pickFile: (name: string, extensions: string[]) => call<string | null>("pick_file", { name, extensions }),
 
   account: () => call<Account>("account_get"),
+  signUp: (email: string, password: string) => call<Account>("account_sign_up", { email, password }),
   signIn: (email: string, password: string) => call<Account>("account_sign_in", { email, password }),
-  activate: (key: string) => call<Account>("account_activate", { key }),
   signOut: () => call<Account>("account_sign_out"),
+  licenses: () => call<License[]>("account_licenses"),
+  activate: (key: string) => call<Account>("account_activate", { key }),
+  activateOwned: (licenseId: string) => call<Account>("account_activate_owned", { licenseId }),
+  /// 이 PC에서 해제
   deactivate: () => call<Account>("account_deactivate"),
+  /// 다른 PC의 등록 해제
+  release: (activationId: string) => call<Account>("account_release", { activationId }),
+  refreshAccount: () => call<Account>("account_refresh"),
 
   scenes: () => call<SceneSummary[]>("scenes_list"),
   lastScene: () => call<string | null>("scene_last"),
@@ -122,6 +130,13 @@ export async function onUpdate(f: (s: UpdateStatus) => void): Promise<() => void
   if (!inTauri) return () => {};
   const { listen } = await import("@tauri-apps/api/event");
   return listen<UpdateStatus>("update", (e) => f(e.payload));
+}
+
+/// 켜 둔 동안 라이선스를 새로 확인할 때마다
+export async function onAccount(f: (a: Account) => void): Promise<() => void> {
+  if (!inTauri) return () => {};
+  const { listen } = await import("@tauri-apps/api/event");
+  return listen<Account>("account", (e) => f(e.payload));
 }
 
 /// 로컬 API가 화면 밖에서 바꾼 것: "workspace" | "opened" | "closed" | "scenes"

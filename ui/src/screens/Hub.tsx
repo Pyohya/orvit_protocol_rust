@@ -2,6 +2,7 @@
 
 import { useEffect, useMemo, useRef, useState } from "react";
 import { SidebarVersion } from "../components/update";
+import { AccountPanel } from "../components/account";
 import { ChevronDown, Copy, FolderOpen, Layers, LogIn, MoreHorizontal, Pencil, Plus, Search, Trash2, UserRound } from "lucide-react";
 import { api } from "../lib/api";
 import { errText, useApp } from "../lib/store";
@@ -275,51 +276,11 @@ function AccountButton({ onAccount }: { onAccount(): void }) {
 }
 
 function AccountTab() {
-  const { account, setAccount } = useApp();
-  const date = (s: number) => (s ? new Date(s * 1000).toLocaleString("ko-KR") : "—");
-  const mask = (k: string) => k.split("-").map((p, i, a) => (i === 0 || i === a.length - 1 ? p : "****")).join("-");
   return (
     <div className="mx-auto w-full max-w-[640px] overflow-y-auto px-8 py-12">
       <h1 className="text-2xl font-semibold text-fg">계정</h1>
       <p className="mt-1 text-desc">로그인과 이 PC의 라이선스예요.</p>
-      {!account.email ? (
-        <div className="mt-8 rounded-card bg-card p-5 shadow-card">
-          <p className="text-fg-2">로그인하지 않았어요. 씬을 만들거나 열려면 로그인과 라이선스 등록이 필요해요.</p>
-          <Button className="mt-4" variant="primary" onClick={() => useApp.setState({ auth: "login", pending: null })}>
-            로그인
-          </Button>
-        </div>
-      ) : (
-        <div className="mt-8 divide-y divide-edge-soft rounded-card bg-card px-4 shadow-card">
-          <Row label="이메일" value={account.email} />
-          <Row label="로그인한 날짜" value={date(account.signed_in_at)} />
-          <Row label="라이선스" value={account.license?.edition ?? "등록 안 됨"} />
-          {account.license && <Row label="키" value={mask(account.license.key)} mono />}
-          {account.license && <Row label="등록한 날짜" value={date(account.license.activated_at)} />}
-          <div className="flex gap-2 py-4">
-            {account.license ? (
-              <Button onClick={async () => setAccount(await api.deactivate())}>이 PC에서 라이선스 해제</Button>
-            ) : (
-              <Button variant="primary" onClick={() => useApp.setState({ auth: "license", pending: null })}>
-                라이선스 등록
-              </Button>
-            )}
-            <Button variant="danger" onClick={async () => setAccount(await api.signOut())}>
-              로그아웃
-            </Button>
-          </div>
-        </div>
-      )}
-      <p className="mt-4 text-sm text-desc">지금은 개발용 임시 계정과 라이선스예요. 판매 전에 라이선스 서버 확인으로 바꿔야 해요.</p>
-    </div>
-  );
-}
-
-function Row({ label, value, mono }: { label: string; value: string; mono?: boolean }) {
-  return (
-    <div className="flex h-12 items-center justify-between">
-      <span className="font-medium text-fg">{label}</span>
-      <span className={cx("text-fg-2", mono && "num tracking-wider")}>{value}</span>
+      <AccountPanel />
     </div>
   );
 }

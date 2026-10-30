@@ -12,6 +12,7 @@ import type { Settings as SettingsT } from "../lib/types";
 import { Button, cx, IconButton, Input, NumberInput, Segmented, Select, StatusDot, Switch } from "../components/ui";
 import { Group, Row } from "./settings-parts";
 import { Agents, LocalApi, Updates } from "./settings-connect";
+import { AccountPanel } from "../components/account";
 
 type Category = "output" | "vrchat" | "recording" | "agents" | "api" | "import" | "account" | "info";
 
@@ -100,7 +101,7 @@ export default function Settings() {
         {settings && cat === "agents" && <Agents s={settings} />}
         {settings && cat === "api" && <LocalApi s={settings} />}
         {cat === "import" && <Import />}
-        {cat === "account" && <AccountSettings />}
+        {cat === "account" && <AccountPanel />}
         {cat === "info" && settings && <Updates s={settings} />}
         {cat === "info" && <About />}
       </div>
@@ -309,65 +310,6 @@ function Import() {
           </ul>
         </Group>
       )}
-    </>
-  );
-}
-
-function AccountSettings() {
-  const account = useApp((s) => s.account);
-  const setAccount = useApp((s) => s.setAccount);
-  const date = (s: number) => (s ? new Date(s * 1000).toLocaleString("ko-KR") : "—");
-  const mask = (k: string) => k.split("-").map((p, i, a) => (i === 0 || i === a.length - 1 ? p : "****")).join("-");
-  if (!account.email)
-    return (
-      <Group title="계정">
-        <Row label="로그인하지 않았어요" help="씬을 만들거나 열려면 로그인과 라이선스 등록이 필요해요.">
-          <Button variant="primary" onClick={() => useApp.setState({ auth: "login", pending: null })}>
-            로그인
-          </Button>
-        </Row>
-      </Group>
-    );
-  return (
-    <>
-      <Group title="계정">
-        <Row label="이메일">
-          <span className="text-fg-2">{account.email}</span>
-        </Row>
-        <Row label="로그인한 날짜">
-          <span className="num text-fg-2">{date(account.signed_in_at)}</span>
-        </Row>
-        <Row label="로그아웃" help="열려 있는 씬은 그대로 두고, 다음에 씬을 열 때 다시 로그인해요.">
-          <Button variant="danger" onClick={async () => setAccount(await api.signOut())}>
-            로그아웃
-          </Button>
-        </Row>
-      </Group>
-      <Group title="라이선스">
-        <Row label="상태" help={account.license ? undefined : "등록해야 씬을 만들거나 열 수 있어요."}>
-          <span className={account.license ? "text-fg-2" : "text-fg-3"}>{account.license?.edition ?? "등록 안 됨"}</span>
-        </Row>
-        {account.license && (
-          <>
-            <Row label="키">
-              <span className="num tracking-wider text-fg-2">{mask(account.license.key)}</span>
-            </Row>
-            <Row label="등록한 날짜">
-              <span className="num text-fg-2">{date(account.license.activated_at)}</span>
-            </Row>
-          </>
-        )}
-        <Row label={account.license ? "이 PC에서 해제" : "라이선스 등록"} help={account.license ? "다른 PC로 옮길 때 먼저 해제해요." : "구매 메일로 받은 키를 입력해요."}>
-          {account.license ? (
-            <Button onClick={async () => setAccount(await api.deactivate())}>해제</Button>
-          ) : (
-            <Button variant="primary" onClick={() => useApp.setState({ auth: "license", pending: null })}>
-              등록
-            </Button>
-          )}
-        </Row>
-      </Group>
-      <p className="mt-4 text-sm text-desc">지금은 개발용 임시 계정과 라이선스예요. 판매 전에 라이선스 서버 확인으로 바꿔야 해요.</p>
     </>
   );
 }

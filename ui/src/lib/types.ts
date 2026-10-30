@@ -195,10 +195,46 @@ export interface CliPathStatus {
   shadowed_by: string | null;
 }
 
+/// 계정과 이 PC의 라이선스 (crates/orvit-app/src/account/mod.rs의 Status)
 export interface Account {
   email: string | null;
+  /** 로그아웃한 뒤에도 로그인 칸에 채워 둘 이메일 */
+  last_email: string | null;
   signed_in_at: number;
-  license: { key: string; edition: string; activated_at: number } | null;
+  /** 지금 씬을 열 수 있다 (서버에 닿지 않아도 받아 둔 임대가 유효하면 true) */
+  licensed: boolean;
+  license: License | null;
+  /** 이 PC의 등록 id */
+  activation_id: string | null;
+  /** 오프라인으로 이때까지 쓸 수 있다 */
+  valid_until: number | null;
+  checked_at: number;
+  /** 마지막 확인이 서버에 닿지 않았으면 그 이유 */
+  offline: string | null;
+  /** 라이선스를 더 쓸 수 없게 된 이유 */
+  problem: string | null;
+  machine_name: string;
+  /** 홈페이지 (비밀번호 찾기, 웹 계정 화면) */
+  site: string;
+}
+
+export interface License {
+  id: string;
+  /** ****-****-****-ABCD */
+  key_hint: string;
+  plan: string;
+  seats: number;
+  status: "active" | "suspended" | "revoked";
+  expires_at: number | null;
+  activations: Activation[];
+}
+
+export interface Activation {
+  id: string;
+  machine_name: string;
+  activated_at: number;
+  last_seen_at: number;
+  this_machine: boolean;
 }
 
 export interface SceneSummary {

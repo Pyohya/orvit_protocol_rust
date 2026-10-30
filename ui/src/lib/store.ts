@@ -3,7 +3,7 @@
 // first and then runs the action.
 
 import { create } from "zustand";
-import { api, onRemote, onTelemetry, type AppInfo } from "./api";
+import { api, onAccount, onRemote, onTelemetry, type AppInfo } from "./api";
 import type { Account, Issue, Scene, SceneSummary, Settings, Telemetry } from "./types";
 
 export type Page = "overview" | "actors" | "devices" | "props" | "recording" | "viewer" | "monitor" | "logs" | "settings";
@@ -85,12 +85,27 @@ async function remoteChanged(kind: string) {
 let settingsTimer: ReturnType<typeof setTimeout> | null = null;
 let sceneTimer: ReturnType<typeof setTimeout> | null = null;
 
+export const NO_ACCOUNT: Account = {
+  email: null,
+  last_email: null,
+  signed_in_at: 0,
+  licensed: false,
+  license: null,
+  activation_id: null,
+  valid_until: null,
+  checked_at: 0,
+  offline: null,
+  problem: null,
+  machine_name: "",
+  site: "",
+};
+
 const errText = (e: unknown) => (typeof e === "string" ? e : e instanceof Error ? e.message : String(e));
 
 export const useApp = create<State>((set, get) => ({
   ready: false,
   info: null,
-  account: { email: null, signed_in_at: 0, license: null },
+  account: NO_ACCOUNT,
   scenes: [],
   lastScene: null,
   screen: "hub",
@@ -113,6 +128,8 @@ export const useApp = create<State>((set, get) => ({
     if (!remoteHooked) {
       remoteHooked = true;
       void onRemote((kind) => void remoteChanged(kind));
+      // 켜 둔 동안 6시간마다 라이선스를 새로 받는다 (account/mod.rs)
+      void onAccount((account) => set({ account }));
     }
     // Design preview in a browser: ?screen=workspace&page=devices jumps straight there.
     const q = new URLSearchParams(location.search);
@@ -136,7 +153,7 @@ export const useApp = create<State>((set, get) => ({
   requireLicense(action) {
     const { account } = get();
     if (!account.email) set({ auth: "login", pending: action });
-    else if (!account.license) set({ auth: "license", pending: action });
+    else if (!account.licensed) set({ auth: "license", pending: action });
     else action();
   },
 
@@ -147,7 +164,7 @@ export const useApp = create<State>((set, get) => ({
   authDone() {
     const { account, pending } = get();
     if (!account.email) return set({ auth: "login" });
-    if (!account.license && pending) return set({ auth: "license" });
+    if (!account.licensed && pending) return set({ auth: "license" });
     set({ auth: null, pending: null });
     pending?.();
   },

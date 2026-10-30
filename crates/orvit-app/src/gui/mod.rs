@@ -2,6 +2,7 @@
 //! commands below and receives a `telemetry` event about 20 times a second while a scene
 //! is open. The runtime (engine, sources, output) only exists while a scene is open.
 
+mod account;
 mod connect;
 mod curves;
 pub(crate) mod dto;
@@ -21,7 +22,7 @@ use serde::{Deserialize, Serialize};
 use tauri::{Emitter, Manager, State};
 
 use self::dto::*;
-use crate::account::{self, Account};
+use crate::account::Accounts;
 use crate::monitor::Monitor;
 use crate::paths::AppPaths;
 use crate::runtime::Runtime;
@@ -33,7 +34,7 @@ type Res<T> = Result<T, String>;
 struct AppState {
     paths: AppPaths,
     logs: LogBuffer,
-    account: Mutex<Account>,
+    account: std::sync::Arc<Accounts>,
     rt: Mutex<Option<Runtime>>,
     /// The take being played, for the player's name in telemetry.
     playing: Mutex<Option<PathBuf>>,
@@ -48,11 +49,11 @@ impl AppState {
 }
 
 pub fn run(paths: AppPaths, logs: LogBuffer) -> anyhow::Result<()> {
-    let account = Account::load(&paths);
+    let account = Accounts::open(&paths);
     let state = AppState {
         paths,
         logs,
-        account: Mutex::new(account),
+        account,
         rt: Mutex::new(None),
         playing: Mutex::new(None),
         monitor: Mutex::new(None),
@@ -67,11 +68,16 @@ pub fn run(paths: AppPaths, logs: LogBuffer) -> anyhow::Result<()> {
             open_path,
             pick_folder,
             pick_file,
-            account_get,
-            account_sign_in,
-            account_activate,
-            account_sign_out,
-            account_deactivate,
+            account::account_get,
+            account::account_sign_up,
+            account::account_sign_in,
+            account::account_sign_out,
+            account::account_licenses,
+            account::account_activate,
+            account::account_activate_owned,
+            account::account_deactivate,
+            account::account_release,
+            account::account_refresh,
             scenes_list,
             scene_last,
             scene_create,
@@ -131,6 +137,7 @@ pub fn run(paths: AppPaths, logs: LogBuffer) -> anyhow::Result<()> {
             std::thread::Builder::new().name("orvit-ui-feed".into()).spawn(move || feed(handle))?;
             remote::start(app.handle());
             connect::start(app.handle());
+            account::start(app.handle());
             Ok(())
         })
         .build(tauri::generate_context!())?;
@@ -235,51 +242,6 @@ async fn pick_file(name: String, extensions: Vec<String>) -> Option<String> {
 }
 
 // ---------------------------------------------------------------------------------------
-// Account
-// ---------------------------------------------------------------------------------------
-
-fn save_account(s: &AppState, acc: &Account) {
-    acc.save(&s.paths);
-}
-
-#[tauri::command]
-fn account_get(s: State<'_, AppState>) -> Account {
-    s.account.lock().clone()
-}
-
-#[tauri::command]
-fn account_sign_in(s: State<'_, AppState>, email: String, password: String) -> Res<Account> {
-    let mut acc = s.account.lock();
-    account::sign_in(&mut acc, &email, &password)?;
-    save_account(&s, &acc);
-    Ok(acc.clone())
-}
-
-#[tauri::command]
-fn account_activate(s: State<'_, AppState>, key: String) -> Res<Account> {
-    let mut acc = s.account.lock();
-    account::activate(&mut acc, &key)?;
-    save_account(&s, &acc);
-    Ok(acc.clone())
-}
-
-#[tauri::command]
-fn account_sign_out(s: State<'_, AppState>) -> Account {
-    let mut acc = s.account.lock();
-    acc.sign_out();
-    save_account(&s, &acc);
-    acc.clone()
-}
-
-#[tauri::command]
-fn account_deactivate(s: State<'_, AppState>) -> Account {
-    let mut acc = s.account.lock();
-    acc.license = None;
-    save_account(&s, &acc);
-    acc.clone()
-}
-
-// ---------------------------------------------------------------------------------------
 // Scenes (hub)
 // ---------------------------------------------------------------------------------------
 
@@ -322,15 +284,10 @@ fn scene_delete(s: State<'_, AppState>, name: String) -> Res<()> {
     scenes::delete(&s.paths, &name)
 }
 
+/// Sign-in and a valid licence lease, checked offline (see `account`). Only opening a
+/// scene is gated; a scene that is already open never stops.
 fn require_license(s: &AppState) -> Res<()> {
-    let acc = s.account.lock();
-    if !acc.signed_in() {
-        return Err("로그인이 필요합니다.".into());
-    }
-    if !acc.licensed() {
-        return Err("라이선스 등록이 필요합니다.".into());
-    }
-    Ok(())
+    s.account.require()
 }
 
 /// Starts the runtime with `name` open. Closes whatever was open first.
