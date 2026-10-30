@@ -143,6 +143,7 @@ export interface Settings {
   vrchat: { enabled: boolean; host: string; port: number; actor: number | null };
   recording: { dir: string; fps: number };
   api: { enabled: boolean; port: number };
+  update: { auto_check: boolean; feed_url: string };
   [k: string]: unknown;
 }
 
@@ -154,6 +155,44 @@ export interface ApiStatus {
   url: string | null;
   error: string | null;
   token_file: string;
+}
+
+// 업데이트 확인 (update_status)
+export interface Release {
+  version: string;
+  url: string;
+  notes: string;
+  published_at: string | null;
+  download_url: string | null;
+}
+
+export interface UpdateStatus {
+  current: string;
+  latest: Release | null;
+  available: boolean;
+  skipped: boolean;
+  checked_at: number | null;
+  checking: boolean;
+  error: string | null;
+}
+
+// MCP 클라이언트 (agents_list)
+export interface AgentClient {
+  id: string;
+  name: string;
+  installed: boolean;
+  connected: boolean;
+  outdated: boolean;
+  config_path: string | null;
+  snippet: string;
+  restart_hint: string;
+  error: string | null;
+}
+
+export interface CliPathStatus {
+  dir: string;
+  installed: boolean;
+  shadowed_by: string | null;
 }
 
 export interface Account {

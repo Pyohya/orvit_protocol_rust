@@ -1,14 +1,18 @@
 #![cfg_attr(all(windows, not(debug_assertions)), windows_subsystem = "windows")]
 
 mod account;
+mod agents;
 mod api;
+mod cli_path;
 mod gui;
 mod logging;
 mod monitor;
+mod net;
 mod paths;
 mod runtime;
 mod scenes;
 mod testsignal;
+mod update;
 
 use std::net::SocketAddr;
 use std::path::PathBuf;
@@ -88,6 +92,15 @@ enum Cmd {
         #[arg(long, default_value_t = 60.0)]
         fps: f32,
     },
+    /// 코드 에이전트(Claude Code, Codex, Cursor ...)에 Orvit MCP 서버를 등록. 이름 없이 실행하면 목록
+    Connect {
+        /// claude-code, claude-desktop, codex, cursor, vscode, windsurf, gemini ...
+        client: Option<String>,
+    },
+    /// 코드 에이전트에서 Orvit MCP 서버를 뺌
+    Disconnect { client: String },
+    /// 새 버전이 있는지 지금 확인
+    Update,
     /// 실행 중인 앱을 로컬 API로 제어 (status, scenes, record, mcp ...)
     #[command(flatten)]
     Remote(api::cli::RemoteCmd),
@@ -139,7 +152,63 @@ fn main() -> anyhow::Result<()> {
             let (paths, logs) = app();
             headless(paths, logs, scene.clone())
         }
-        Some(Cmd::Remote(cmd)) => std::process::exit(api::cli::run(cmd, &cli.remote, cli.data_dir.clone())),
+        Some(Cmd::Remote(cmd)) => {
+            let quiet = cli.remote.json || matches!(cmd, api::cli::RemoteCmd::Mcp);
+            let code = api::cli::run(cmd, &cli.remote, cli.data_dir.clone());
+            if !quiet {
+                print_update_notice(&cli.data_dir);
+            }
+            std::process::exit(code)
+        }
+        Some(Cmd::Connect { ref client }) => {
+            let paths = AppPaths::resolve(cli.data_dir.clone());
+            match client {
+                None => {
+                    println!("연결할 수 있는 코드 에이전트 (orvit connect <이름>)
+");
+                    for c in agents::list(&paths) {
+                        let state = match (c.installed, c.connected) {
+                            (_, true) if c.outdated => "연결됨 (다른 경로, 다시 연결 필요)",
+                            (_, true) => "연결됨",
+                            (true, false) => "설치됨",
+                            (false, false) => "설치 안 됨",
+                        };
+                        println!("  {:<15} {:<16} {state}", c.id, c.name);
+                    }
+                    Ok(())
+                }
+                Some(id) => match agents::connect(id, &paths) {
+                    Ok(c) => {
+                        println!("{}에 연결했어요. {}", c.name, c.restart_hint);
+                        Ok(())
+                    }
+                    Err(e) => anyhow::bail!(e),
+                },
+            }
+        }
+        Some(Cmd::Disconnect { ref client }) => {
+            let paths = AppPaths::resolve(cli.data_dir.clone());
+            match agents::disconnect(client, &paths) {
+                Ok(c) => {
+                    println!("{}에서 Orvit을 뺐어요.", c.name);
+                    Ok(())
+                }
+                Err(e) => anyhow::bail!(e),
+            }
+        }
+        Some(Cmd::Update) => {
+            let paths = AppPaths::resolve(cli.data_dir.clone());
+            let s = update::Updater::new(&paths.data, &paths.settings).check();
+            match (&s.latest, &s.error) {
+                (_, Some(e)) => anyhow::bail!("확인하지 못했어요: {e}"),
+                (Some(r), None) if s.available => {
+                    println!("새 버전이 있어요: {} -> {}", s.current, r.version);
+                    println!("{}", r.download_url.as_deref().unwrap_or(&r.url));
+                }
+                _ => println!("최신 버전이에요 ({})", s.current),
+            }
+            Ok(())
+        }
         Some(Cmd::Import { ref dir }) => {
             let dir = dir.clone();
             let (paths, _logs) = app();
@@ -220,6 +289,15 @@ fn main() -> anyhow::Result<()> {
         windows_sys::Win32::Media::timeEndPeriod(1);
     }
     result
+}
+
+/// Codex CLI처럼 명령 끝에 한 줄. 앱이 저장해 둔 확인 결과만 본다.
+fn print_update_notice(data_dir: &Option<PathBuf>) {
+    let data = data_dir.clone().unwrap_or_else(|| AppPaths::resolve(None).data);
+    if let Some(line) = update::cli_notice(&data) {
+        eprintln!("
+{line}");
+    }
 }
 
 fn ctrlc_flag() -> Arc<AtomicBool> {

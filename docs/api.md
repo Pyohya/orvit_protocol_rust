@@ -203,7 +203,11 @@ curl -X POST -H "Authorization: Bearer <토큰>" -H "Content-Type: application/j
 
 `orvit mcp`는 MCP(JSON-RPC 2.0, stdin/stdout 줄 단위)를 말하는 서버입니다. 도구는 위 표의 "도구" 열(46개)이고, 호출하면 실행 중인 앱의 로컬 API로 넘깁니다. 앱이 꺼져 있어도 `initialize`와 `tools/list`는 되고, 도구 호출은 `API_UNAVAILABLE` 오류 결과(`isError: true`)를 돌려줍니다. 지원하는 메서드는 `initialize`, `ping`, `tools/list`, `tools/call`(프로토콜 2025-06-18, 2025-03-26, 2024-11-05).
 
-호스트 설정 예(`docs/mcp-config.example.json`):
+가장 쉬운 방법은 설정 > AI 에이전트에서 쓰는 앱 옆의 연결을 누르는 것입니다. 명령줄로는 `orvit connect`로 목록을 보고 `orvit connect codex`처럼 넣습니다. Claude Code는 `claude mcp add`로, 나머지(Claude Desktop, Codex, Cursor, VS Code, Windsurf, Gemini CLI, Zed, LM Studio)는 각 앱의 설정 파일에 orvit 항목만 넣고, 고치기 전 파일은 `.orvit.bak`으로 남깁니다. 토큰은 넣지 않습니다. MCP 서버가 실행될 때 데이터 폴더의 토큰 파일을 읽습니다.
+
+토큰은 `orv_7K2M-9QXD-4HPT-WN8C-3RFA-J6ZB`처럼 생겼고(Crockford base32 24자), 설정 > 로컬 API에서 보기, 복사, 새로 만들기를 할 수 있습니다. 설정 > 로컬 API의 "터미널에서 orvit 쓰기"를 켜면 사용자 PATH에 앱 폴더가 들어가서 새 터미널에서 `orvit` 명령을 바로 쓸 수 있습니다.
+
+직접 넣을 때의 설정 예(`docs/mcp-config.example.json`):
 
 ```json
 {

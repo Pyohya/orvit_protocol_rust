@@ -1,6 +1,7 @@
 // 씬 하나를 연 작업 화면
 
 import { lazy, Suspense, useEffect, useRef, useState } from "react";
+import { SidebarVersion } from "../components/update";
 import {
   Activity,
   Box,
@@ -249,7 +250,7 @@ function Sidebar() {
     <nav className="flex w-[228px] shrink-0 flex-col gap-px px-3 pt-1 pb-3">
       {NAV.map(item)}
       <div className="mt-auto flex flex-col gap-px">{NAV_BOTTOM.map(item)}</div>
-      <div className="mt-3 px-2 text-xs text-fg-4">v{info?.version}</div>
+      <SidebarVersion version={info?.version} />
     </nav>
   );
 }

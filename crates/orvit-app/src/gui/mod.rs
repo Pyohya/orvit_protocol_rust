@@ -2,6 +2,7 @@
 //! commands below and receives a `telemetry` event about 20 times a second while a scene
 //! is open. The runtime (engine, sources, output) only exists while a scene is open.
 
+mod connect;
 mod curves;
 pub(crate) mod dto;
 mod remote;
@@ -106,6 +107,16 @@ pub fn run(paths: AppPaths, logs: LogBuffer) -> anyhow::Result<()> {
             test_signal_stop,
             test_signal_running,
             remote::api_status,
+            connect::update_status,
+            connect::update_check,
+            connect::update_skip,
+            connect::api_token,
+            connect::api_token_rotate,
+            connect::agents_list,
+            connect::agent_connect,
+            connect::agent_disconnect,
+            connect::cli_path_status,
+            connect::cli_path_set,
         ])
         .setup(|app| {
             tauri::WebviewWindowBuilder::new(app, "main", tauri::WebviewUrl::App("index.html".into()))
@@ -119,6 +130,7 @@ pub fn run(paths: AppPaths, logs: LogBuffer) -> anyhow::Result<()> {
             let handle = app.handle().clone();
             std::thread::Builder::new().name("orvit-ui-feed".into()).spawn(move || feed(handle))?;
             remote::start(app.handle());
+            connect::start(app.handle());
             Ok(())
         })
         .build(tauri::generate_context!())?;

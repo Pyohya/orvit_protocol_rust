@@ -23,7 +23,7 @@ orvit-core.workspace = true
 orvit-sources.workspace = true
 glam.workspace = true
 serde.workspace = true
-serde_json.workspace = true
+serde_json = { workspace = true, features = ["preserve_order"] }
 crossbeam-channel.workspace = true
 parking_lot.workspace = true
 tracing.workspace = true
@@ -36,9 +36,10 @@ rfd = "0.17"
 ctrlc = "3"
 httparse = "1"
 getrandom = "0.3"
+toml_edit = "0.25"
 
 [target.'cfg(windows)'.dependencies]
-windows-sys = { version = "0.61", features = ["Win32_Media", "Win32_System_Threading", "Win32_System_Console", "Win32_System_Time"] }
+windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_Media", "Win32_Networking_WinHttp", "Win32_System_Console", "Win32_System_Registry", "Win32_System_Threading", "Win32_System_Time", "Win32_UI_WindowsAndMessaging"] }
 
 [build-dependencies]
 tauri-build = { version = "2", features = [] }

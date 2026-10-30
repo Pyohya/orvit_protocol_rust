@@ -29,6 +29,7 @@ const settings: Settings = {
   vrchat: { enabled: false, host: "127.0.0.1", port: 9000, actor: null },
   recording: { dir: "", fps: 60 },
   api: { enabled: true, port: 9989 },
+  update: { auto_check: true, feed_url: "https://api.github.com/repos/Pyohya/orvit_protocol_rust/releases/latest" },
 };
 
 let scene: Scene = {
@@ -318,6 +319,22 @@ export const mock = {
           token_file: "C:/Users/me/AppData/Roaming/Orvit/data/agent-api.token",
         };
       }
+      case "api_token": return mockToken;
+      case "api_token_rotate": mockToken = newMockToken(); return mockToken;
+      case "update_status": return clone(updateState);
+      case "update_check": updateState = { ...updateState, checked_at: Math.floor(Date.now() / 1000), error: null }; return clone(updateState);
+      case "update_skip": updateState = { ...updateState, skipped: a.version != null && a.version === updateState.latest?.version }; return clone(updateState);
+      case "agents_list": return clone(agents);
+      case "agent_connect":
+      case "agent_disconnect": {
+        const c = agents.find((x) => x.id === a.id);
+        if (!c) throw `모르는 에이전트예요: ${a.id}`;
+        c.connected = cmd === "agent_connect";
+        c.outdated = false;
+        return clone(c);
+      }
+      case "cli_path_status": return clone(cliPath);
+      case "cli_path_set": cliPath = { ...cliPath, installed: Boolean(a.on) }; return clone(cliPath);
       case "export_bvh": return [{ Ok: DEMO ? "C:/recordings/0412_opening/하루.bvh (22118 프레임)" : "C:/recordings/E2E_1/Kim.bvh (197 프레임)" }];
       case "pick_file": return (a.extensions as string[] | undefined)?.includes("fbx") ? "C:/characters/haru.fbx" : null;
       case "export_fbx": {
@@ -338,3 +355,49 @@ export const mock = {
     return () => clearInterval(id);
   },
 };
+
+// 로컬 API 토큰, 업데이트, 코드 에이전트 연결
+function newMockToken(): string {
+  const abc = "0123456789ABCDEFGHJKMNPQRSTVWXYZ";
+  const g = () => Array.from({ length: 4 }, () => abc[Math.floor(Math.random() * 32)]).join("");
+  return `orv_${[g(), g(), g(), g(), g(), g()].join("-")}`;
+}
+let mockToken = "orv_7K2M-9QXD-4HPT-WN8C-3RFA-J6ZB";
+let updateState = {
+  current: "1.0.0",
+  latest: DEMO
+    ? {
+        version: "1.1.0",
+        url: "https://github.com/Pyohya/orvit_protocol_rust/releases/tag/v1.1.0",
+        notes: "- 테이크 재생 중에도 다른 액터는 실시간으로 송출\n- 입력 Hz 표시가 튀던 문제 수정\n- Manus 장갑 지원",
+        published_at: "2026-11-02T09:00:00Z",
+        download_url: "https://github.com/Pyohya/orvit_protocol_rust/releases/download/v1.1.0/OrvitProtocol-1.1.0.zip",
+      }
+    : null,
+  available: DEMO,
+  skipped: false,
+  checked_at: Math.floor(Date.now() / 1000) - 1800,
+  checking: false,
+  error: null as string | null,
+};
+const orvitExe = String.raw`C:\Program Files\Orvit\orvit.exe`;
+const home = String.raw`C:\Users\me`;
+const mcpJson = (root: string, extra: Record<string, unknown> = {}) =>
+  JSON.stringify({ [root]: { orvit: { ...extra, command: orvitExe, args: ["mcp"] } } }, null, 2);
+const agent = (id: string, name: string, installed: boolean, connected: boolean, config_path: string | null, snippet: string, restart_hint: string) => ({
+  id, name, installed, connected, outdated: false, config_path, snippet, restart_hint, error: null as string | null,
+});
+const agents = [
+  agent("claude-code", "Claude Code", true, true, null, `claude mcp add --scope user orvit -- "${orvitExe}" mcp`, "새로 여는 Claude Code 세션부터 orvit 도구를 쓸 수 있어요."),
+  agent("claude-desktop", "Claude Desktop", true, false, String.raw`${home}\AppData\Roaming\Claude\claude_desktop_config.json`, mcpJson("mcpServers"), "Claude Desktop을 완전히 종료했다가 다시 켜 주세요."),
+  agent("codex", "Codex", true, false, String.raw`${home}\.codex\config.toml`, `[mcp_servers.orvit]\ncommand = '${orvitExe}'\nargs = ['mcp']`, "Codex를 다시 시작하면 orvit 도구가 보여요."),
+  { ...agent("cursor", "Cursor", true, true, String.raw`${home}\.cursor\mcp.json`, mcpJson("mcpServers"), "Cursor 설정 > MCP에서 orvit이 켜져 있는지 확인해 주세요."), outdated: true },
+  agent("vscode", "VS Code", false, false, String.raw`${home}\AppData\Roaming\Code\User\mcp.json`, mcpJson("servers", { type: "stdio" }), "Copilot 채팅을 에이전트 모드로 바꾸면 도구 목록에 orvit이 보여요."),
+  agent("windsurf", "Windsurf", false, false, String.raw`${home}\.codeium\windsurf\mcp_config.json`, mcpJson("mcpServers"), "Windsurf의 MCP 목록에서 새로 고침을 눌러 주세요."),
+  agent("gemini", "Gemini CLI", false, false, String.raw`${home}\.gemini\settings.json`, mcpJson("mcpServers"), "Gemini CLI를 다시 시작하고 /mcp로 확인해 주세요."),
+  {
+    ...agent("zed", "Zed", true, false, String.raw`${home}\AppData\Roaming\Zed\settings.json`, mcpJson("context_servers"), "Zed 에이전트 패널의 설정에서 orvit이 켜졌는지 확인해 주세요."),
+    error: String.raw`${home}\AppData\Roaming\Zed\settings.json` + "에 주석이나 문법 오류가 있어서 자동으로 고칠 수 없어요. 아래 내용을 직접 넣어 주세요.",
+  },
+];
+let cliPath = { dir: String.raw`C:\Program Files\Orvit`, installed: false, shadowed_by: null as string | null };

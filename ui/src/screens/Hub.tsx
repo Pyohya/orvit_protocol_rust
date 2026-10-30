@@ -1,6 +1,7 @@
 // 허브. 로그인 없이도 보이고, 씬을 만들거나 열 때 로그인과 라이선스를 먼저 묻는다 (store.requireLicense)
 
 import { useEffect, useMemo, useRef, useState } from "react";
+import { SidebarVersion } from "../components/update";
 import { ChevronDown, Copy, FolderOpen, Layers, LogIn, MoreHorizontal, Pencil, Plus, Search, Trash2, UserRound } from "lucide-react";
 import { api } from "../lib/api";
 import { errText, useApp } from "../lib/store";
@@ -37,7 +38,9 @@ export function Hub() {
         <nav className="flex w-[228px] shrink-0 flex-col gap-px px-3 pt-1 pb-3">
           <NavItem icon={<Layers size={16} />} label="씬" count={scenes.length} active={tab === "scenes"} onClick={() => setTab("scenes")} />
           <NavItem icon={<UserRound size={16} />} label="계정" active={tab === "account"} onClick={() => setTab("account")} />
-          <div className="mt-auto px-2 text-xs text-fg-4">v{info?.version}</div>
+          <div className="mt-auto">
+            <SidebarVersion version={info?.version} />
+          </div>
         </nav>
         <main className="relative mr-2 mb-2 flex min-w-0 flex-1 flex-col overflow-hidden rounded-xl border border-line bg-panel shadow-low">
           {tab === "scenes" ? (

@@ -3,7 +3,10 @@
 
 import type {
   Account,
+  AgentClient,
   ApiStatus,
+  CliPathStatus,
+  UpdateStatus,
   Curves,
   LogLine,
   MonitorStats,
@@ -100,7 +103,26 @@ export const api = {
   testSignalRunning: () => call<boolean>("test_signal_running"),
 
   apiStatus: () => call<ApiStatus>("api_status"),
+  apiToken: () => call<string | null>("api_token"),
+  apiTokenRotate: () => call<string>("api_token_rotate"),
+
+  updateStatus: () => call<UpdateStatus>("update_status"),
+  updateCheck: () => call<UpdateStatus>("update_check"),
+  updateSkip: (version: string | null) => call<UpdateStatus>("update_skip", { version }),
+
+  agents: () => call<AgentClient[]>("agents_list"),
+  agentConnect: (id: string) => call<AgentClient>("agent_connect", { id }),
+  agentDisconnect: (id: string) => call<AgentClient>("agent_disconnect", { id }),
+  cliPath: () => call<CliPathStatus>("cli_path_status"),
+  cliPathSet: (on: boolean) => call<CliPathStatus>("cli_path_set", { on }),
 };
+
+// 업데이트 확인이 끝날 때마다
+export async function onUpdate(f: (s: UpdateStatus) => void): Promise<() => void> {
+  if (!inTauri) return () => {};
+  const { listen } = await import("@tauri-apps/api/event");
+  return listen<UpdateStatus>("update", (e) => f(e.payload));
+}
 
 /// 로컬 API가 화면 밖에서 바꾼 것: "workspace" | "opened" | "closed" | "scenes"
 export async function onRemote(f: (kind: string) => void): Promise<() => void> {

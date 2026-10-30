@@ -222,8 +222,9 @@ mod tests {
         assert_eq!(p, "/v1/scenes/%EB%9D%BC%EC%9D%B4%EB%B8%8C%201/open");
         assert!(q.is_empty());
         assert_eq!(b, Some(json!({})));
-        let (p, q, b) = route_request(by("get_logs"), args(json!({"since": 5, "level": "warn"}))).unwrap();
+        let (p, mut q, b) = route_request(by("get_logs"), args(json!({"since": 5, "level": "warn"}))).unwrap();
         assert_eq!(p, "/v1/logs");
+        q.sort();
         assert_eq!(q, vec![("level".to_string(), "warn".to_string()), ("since".to_string(), "5".to_string())]);
         assert!(b.is_none());
         let (p, _, b) = route_request(by("put_actor"), args(json!({"id": 2, "name": "Kim"}))).unwrap();

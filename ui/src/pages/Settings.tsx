@@ -2,25 +2,28 @@
 // (SettingsSidebar, rendered by the workspace) and the page is a centred column of grouped
 // rows. Every edit goes through editSettings and is saved shortly after.
 
-import { useEffect, useState, type ReactNode } from "react";
+import { useState, type ReactNode } from "react";
 import { create } from "zustand";
-import { ChevronLeft, Clapperboard, FolderInput, FolderOpen, Info, KeyRound, Radio, Search, Send, Terminal } from "lucide-react";
+import { Bot, ChevronLeft, Clapperboard, FolderInput, FolderOpen, Info, KeyRound, Radio, Search, Send, Terminal } from "lucide-react";
 import { api } from "../lib/api";
 import { errText, useApp } from "../lib/store";
 import { shortPath } from "../lib/format";
-import type { ApiStatus, Settings as SettingsT } from "../lib/types";
-import { Button, Card, cx, IconButton, Input, NumberInput, Segmented, Select, StatusDot, Switch } from "../components/ui";
+import type { Settings as SettingsT } from "../lib/types";
+import { Button, cx, IconButton, Input, NumberInput, Segmented, Select, StatusDot, Switch } from "../components/ui";
+import { Group, Row } from "./settings-parts";
+import { Agents, LocalApi, Updates } from "./settings-connect";
 
-type Category = "output" | "vrchat" | "recording" | "api" | "import" | "account" | "info";
+type Category = "output" | "vrchat" | "recording" | "agents" | "api" | "import" | "account" | "info";
 
 const CATEGORIES: { key: Category; group: string; label: string; sub: string; icon: ReactNode; words: string }[] = [
   { key: "output", group: "공통", label: "출력", sub: "모든 씬의 VMC 출력에 함께 적용돼요.", icon: <Send size={15} />, words: "대상 IP 좌우 반전 상태 루트 패킷 전송률 바디 얼굴" },
   { key: "vrchat", group: "공통", label: "VRChat 트래커", sub: "VRChat OSC 트래커로 포즈를 보내요.", icon: <Radio size={15} />, words: "OSC 트래커 포트 액터" },
   { key: "recording", group: "공통", label: "녹화", sub: "테이크를 저장하는 위치와 프레임 수예요.", icon: <Clapperboard size={15} />, words: "폴더 FPS 테이크" },
-  { key: "api", group: "연동", label: "로컬 API", sub: "스크립트와 AI 에이전트가 이 앱을 제어하는 HTTP API예요.", icon: <Terminal size={15} />, words: "HTTP API 포트 토큰 CLI MCP 에이전트 원격 자동화" },
+  { key: "agents", group: "연동", label: "AI 에이전트", sub: "Claude Code, Codex, Cursor 같은 코드 에이전트가 이 앱을 도구로 쓰게 연결해요.", icon: <Bot size={15} />, words: "MCP Claude Code Codex Cursor VS Code Gemini Zed LM Studio 에이전트 연결" },
+  { key: "api", group: "연동", label: "로컬 API", sub: "스크립트와 명령줄이 이 앱을 제어하는 HTTP API예요.", icon: <Terminal size={15} />, words: "HTTP API 포트 토큰 CLI 명령줄 PATH 터미널 원격 자동화" },
   { key: "import", group: "데이터", label: "이전 버전 가져오기", sub: "예전 Orvit(Electron)의 설정과 씬을 옮겨 와요.", icon: <FolderInput size={15} />, words: "Electron 가져오기 마이그레이션" },
   { key: "account", group: "Orvit", label: "계정과 라이선스", sub: "로그인한 계정과 이 PC의 라이선스예요.", icon: <KeyRound size={15} />, words: "계정 로그인 로그아웃 라이선스 키 등록 해제" },
-  { key: "info", group: "Orvit", label: "정보", sub: "버전과 데이터 폴더예요.", icon: <Info size={15} />, words: "버전 데이터 폴더 포터블" },
+  { key: "info", group: "Orvit", label: "업데이트와 정보", sub: "새 버전 확인과 데이터 폴더예요.", icon: <Info size={15} />, words: "업데이트 새 버전 다운로드 버전 데이터 폴더 포터블" },
 ];
 
 export const useSettingsNav = create<{ cat: Category; query: string }>(() => ({ cat: "output", query: "" }));
@@ -94,40 +97,13 @@ export default function Settings() {
         {settings && cat === "output" && <Output s={settings} />}
         {settings && cat === "vrchat" && <VrChat s={settings} />}
         {settings && cat === "recording" && <Recording s={settings} />}
+        {settings && cat === "agents" && <Agents s={settings} />}
         {settings && cat === "api" && <LocalApi s={settings} />}
         {cat === "import" && <Import />}
         {cat === "account" && <AccountSettings />}
+        {cat === "info" && settings && <Updates s={settings} />}
         {cat === "info" && <About />}
       </div>
-    </div>
-  );
-}
-
-/// A titled group of rows on a card, like Linear's settings sections.
-function Group({ title, children }: { title?: string; children: ReactNode }) {
-  return (
-    <section className="mt-10">
-      {title && <h2 className="mb-4 text-lg font-medium text-fg">{title}</h2>}
-      <Card>{children}</Card>
-    </section>
-  );
-}
-
-/// Label and description on the left, control on the right, hairline between rows.
-function Row({ label, help, children, dim }: { label: string; help?: string; children?: ReactNode; dim?: boolean }) {
-  return (
-    <div
-      className={cx(
-        "relative flex min-h-[66px] items-center justify-between gap-6 p-4 transition-opacity",
-        "after:absolute after:inset-x-4 after:bottom-0 after:h-px after:bg-edge-soft last:after:hidden",
-        dim && "pointer-events-none opacity-45",
-      )}
-    >
-      <div className="min-w-0">
-        <div className="font-medium text-fg">{label}</div>
-        {help && <div className="mt-0.5 text-sm break-keep text-desc">{help}</div>}
-      </div>
-      <div className="flex shrink-0 items-center gap-2">{children}</div>
     </div>
   );
 }
@@ -287,56 +263,6 @@ function Recording({ s }: { s: SettingsT }) {
   );
 }
 
-function LocalApi({ s }: { s: SettingsT }) {
-  const edit = useApp((st) => st.editSettings);
-  const [status, setStatus] = useState<ApiStatus | null>(null);
-  const a = s.api;
-  // 설정 저장(150 ms 뒤)과 다시 열기가 끝난 뒤에 읽는다
-  useEffect(() => {
-    let alive = true;
-    const t = setTimeout(() => api.apiStatus().then((x) => alive && setStatus(x)).catch(() => {}), 400);
-    return () => {
-      alive = false;
-      clearTimeout(t);
-    };
-  }, [a.enabled, a.port]);
-  const dataDir = status?.token_file.replace(/[\\/][^\\/]*$/, "") ?? "";
-  return (
-    <>
-      <Group title="HTTP API">
-        <Row label="로컬 API 켜기" help="이 PC(127.0.0.1)에서만 열려요. 다른 PC에서는 접속할 수 없어요.">
-          <Switch checked={a.enabled} onChange={(v) => edit((d) => void (d.api.enabled = v))} label="로컬 API 켜기" />
-        </Row>
-        <Row label="포트" help="기본은 9989예요. 바꾸면 바로 다시 열어요." dim={!a.enabled}>
-          <NumberInput value={a.port} min={1} max={65535} onChange={(v) => edit((d) => void (d.api.port = v))} />
-        </Row>
-        <Row label="상태" help={status?.error ?? undefined}>
-          {status && (
-            <span className="flex items-center gap-2 text-sm text-fg-2">
-              <StatusDot health={status.running ? "live" : status.error ? "error" : "off"} />
-              <span className="num">{status.running ? status.url : status.error ? "열지 못했어요" : "꺼져 있어요"}</span>
-            </span>
-          )}
-        </Row>
-      </Group>
-      <Group title="토큰">
-        <Row
-          label="토큰 파일"
-          help={`${status?.token_file ?? "agent-api.token"} · 요청마다 Authorization: Bearer <토큰> 헤더가 필요해요. CLI와 MCP는 이 파일을 알아서 읽어요.`}
-        >
-          <Button icon={<FolderOpen size={15} />} onClick={() => api.openPath(dataDir)} disabled={!dataDir}>
-            폴더 열기
-          </Button>
-        </Row>
-      </Group>
-      <Group title="CLI와 MCP">
-        <Row label="명령줄" help="orvit status, orvit scenes open <이름>, orvit record start처럼 실행 중인 앱을 제어해요." />
-        <Row label="MCP 서버" help="AI 에이전트 설정에 command: orvit, args: [mcp]를 넣으면 이 앱을 도구로 써요. 자세한 건 docs/api.md에 있어요." />
-      </Group>
-    </>
-  );
-}
-
 function Import() {
   const toast = useApp((s) => s.toast);
   const [notes, setNotes] = useState(lastNotes);
@@ -451,9 +377,6 @@ function About() {
   if (!info) return null;
   return (
     <Group title="Orvit Protocol">
-      <Row label="버전">
-        <span className="num text-fg-2">{info.version}</span>
-      </Row>
       <Row label="데이터 폴더" help={info.data_dir}>
         <Button icon={<FolderOpen size={15} />} onClick={() => api.openPath(info.data_dir)}>
           폴더 열기

@@ -38,6 +38,7 @@ pub struct Settings {
     pub vrchat: VrChatSettings,
     pub recording: RecordingSettings,
     pub api: ApiSettings,
+    pub update: UpdateSettings,
 }
 
 impl Default for Settings {
@@ -55,6 +56,7 @@ impl Default for Settings {
             vrchat: VrChatSettings::default(),
             recording: RecordingSettings::default(),
             api: ApiSettings::default(),
+            update: UpdateSettings::default(),
         }
     }
 }
@@ -483,6 +485,22 @@ pub struct ApiSettings {
 impl Default for ApiSettings {
     fn default() -> Self {
         Self { enabled: true, port: 9989 }
+    }
+}
+
+/// 릴리스 확인 주소. GitHub 릴리스 API 응답이나 {version, url, download_url} JSON
+pub const DEFAULT_UPDATE_FEED: &str = "https://api.github.com/repos/Pyohya/orvit_protocol_rust/releases/latest";
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct UpdateSettings {
+    pub auto_check: bool,
+    pub feed_url: String,
+}
+
+impl Default for UpdateSettings {
+    fn default() -> Self {
+        Self { auto_check: true, feed_url: DEFAULT_UPDATE_FEED.into() }
     }
 }
 

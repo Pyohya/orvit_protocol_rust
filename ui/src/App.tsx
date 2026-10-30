@@ -1,6 +1,7 @@
 import { useEffect } from "react";
 import { useApp } from "./lib/store";
 import { startLogPolling } from "./lib/logs";
+import { watchUpdates } from "./lib/update";
 import { Hub } from "./screens/Hub";
 import { Workspace } from "./screens/Workspace";
 import { LicenseModal, LoginModal } from "./components/auth";
@@ -11,6 +12,7 @@ export default function App() {
   useEffect(() => {
     init();
     startLogPolling();
+    watchUpdates();
   }, [init]);
   if (!ready) return <div className="h-full bg-frame" />;
   return (

@@ -41,7 +41,7 @@ pub(crate) struct Ctx {
     /// 핸들러가 `sync`로 리스너를 다시 띄울 때 필요하다
     me: Weak<Ctx>,
     pub host: Arc<dyn Host>,
-    token: Option<String>,
+    token: Mutex<Option<String>>,
     pub token_file: PathBuf,
     pub started: Instant,
     pub sse_clients: AtomicUsize,
@@ -84,7 +84,7 @@ impl ApiServer {
         let ctx = Arc::new_cyclic(|me| Ctx {
             me: me.clone(),
             host,
-            token,
+            token: Mutex::new(token),
             token_file,
             started: Instant::now(),
             sse_clients: AtomicUsize::new(0),
@@ -95,6 +95,23 @@ impl ApiServer {
         });
         ctx.sync(cfg);
         Self { ctx }
+    }
+
+    /// 화면에서 보여 주고 복사하는 토큰
+    pub fn token(&self) -> Option<String> {
+        self.ctx.token.lock().clone()
+    }
+
+    /// 토큰을 새로 만든다. 열려 있는 서버는 바로 새 토큰만 받는다.
+    pub fn rotate_token(&self) -> Result<String, String> {
+        let t = auth::rotate_token(&self.ctx.token_file)?;
+        *self.ctx.token.lock() = Some(t.clone());
+        if self.ctx.listener.lock().error.is_some() {
+            let cfg = self.ctx.listener.lock().applied.clone().unwrap_or_default();
+            self.ctx.listener.lock().applied = None;
+            self.ctx.sync(&cfg);
+        }
+        Ok(t)
     }
 
     /// 설정이 바뀌었으면 다시 연다(포트 변경, 켜기/끄기).
@@ -148,7 +165,7 @@ impl Ctx {
         if !cfg.enabled {
             return;
         }
-        if self.token.is_none() {
+        if self.token.lock().is_none() {
             l.error = Some("토큰 파일을 만들지 못해서 열지 않았어요.".into());
             return;
         }
@@ -307,8 +324,9 @@ fn dispatch(ctx: &Ctx, req: &Request, out: &mut TcpStream, id: &str, stop: &Atom
     };
 
     if !route.public {
-        let ok = match (&ctx.token, auth::bearer(req.header("authorization"))) {
-            (Some(expected), Some(given)) => auth::token_eq(given, expected),
+        let expected = ctx.token.lock().clone();
+        let ok = match (expected, auth::bearer(req.header("authorization"))) {
+            (Some(expected), Some(given)) => auth::token_eq(given, &expected),
             _ => false,
         };
         if !ok {
