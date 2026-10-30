@@ -46,31 +46,24 @@ function Code({ children }: { children: string }) {
 
 // AI 에이전트
 
-// 로고는 simple-icons(CC0) 글리프. 브랜드색 타일 위에 흰색으로 찍는다
-const LOGOS: Record<string, { src: string; bg: string }> = {
-  "claude-code": { src: claudeLogo, bg: "#D97757" },
-  "claude-desktop": { src: claudeLogo, bg: "#D97757" },
-  codex: { src: openaiLogo, bg: "#0d0d0d" },
-  cursor: { src: cursorLogo, bg: "#0d0d0d" },
-  vscode: { src: vscodeLogo, bg: "#007ACC" },
-  windsurf: { src: windsurfLogo, bg: "#0B100F" },
-  gemini: { src: geminiLogo, bg: "#8E75B2" },
-  zed: { src: zedLogo, bg: "#084CCF" },
-  lmstudio: { src: lmstudioLogo, bg: "#0d0d0d" },
+// 로고는 simple-icons(CC0) 글리프. 어두운 배경에서 안 보이는 검정, 진한 파랑 브랜드는 흰색으로
+const LOGOS: Record<string, { src: string; color: string }> = {
+  "claude-code": { src: claudeLogo, color: "#D97757" },
+  "claude-desktop": { src: claudeLogo, color: "#D97757" },
+  codex: { src: openaiLogo, color: "#e3e4e6" },
+  cursor: { src: cursorLogo, color: "#e3e4e6" },
+  vscode: { src: vscodeLogo, color: "#23A9F2" },
+  windsurf: { src: windsurfLogo, color: "#e3e4e6" },
+  gemini: { src: geminiLogo, color: "#8E75B2" },
+  zed: { src: zedLogo, color: "#e3e4e6" },
+  lmstudio: { src: lmstudioLogo, color: "#e3e4e6" },
 };
 
 function AgentLogo({ id, dim }: { id: string; dim?: boolean }) {
   const logo = LOGOS[id];
-  if (!logo) return <span className="size-8 shrink-0 rounded-lg bg-fill" />;
+  if (!logo) return <span className="size-6 shrink-0" />;
   const mask = `url("${logo.src}") center / contain no-repeat`;
-  return (
-    <span
-      className={cx("flex size-8 shrink-0 items-center justify-center rounded-lg shadow-control", dim && "opacity-45")}
-      style={{ background: logo.bg }}
-    >
-      <span className="size-[17px] bg-white" style={{ mask, WebkitMask: mask }} />
-    </span>
-  );
+  return <span className={cx("size-6 shrink-0", dim && "opacity-40")} style={{ background: logo.color, mask, WebkitMask: mask }} />;
 }
 
 export function Agents({ s }: { s: SettingsT }) {
