@@ -1,0 +1,192 @@
+@import "tailwindcss";
+
+/* 디자인 토큰. 색, 면, 테두리, 반경, 그림자는 Linear 앱(다크, 인박스/이슈 목록/설정/메뉴)에서
+   2026-10-30에 요소별로 실측했다. 어느 요소에서 가져왔는지는 docs/design.md
+   글자 크기는 Vercel Geist 기준 (Linear 13px보다 한 단계 크게) */
+@theme {
+  --font-sans: "Pretendard Variable", Pretendard, "Inter Variable", -apple-system, "Segoe UI", sans-serif;
+  --font-mono: "Geist Mono", "JetBrains Mono", "Cascadia Code", Consolas, monospace;
+
+  /* 면 */
+  --color-frame: #09090a; /* 창, 사이드바 (--bg-color) */
+  --color-panel: #121213; /* 메인 패널, 패널 헤더 (--color-bg-primary) */
+  --color-well: #161617; /* 입력칸, 검색창 (--color-bg-secondary) */
+  --color-card: #1a1a1b; /* 설정 그룹, 목록 그룹 헤더 (--color-bg-quaternary) */
+  --color-raised: #1c1c1d; /* 대화상자, 비활성 뷰 탭 */
+  --color-fill: #232325; /* 선택 버튼, 보조 버튼 */
+  --color-fill-hover: #28292a;
+  --color-menu: #28292b; /* 드롭다운 메뉴 */
+  --color-tab: #29292b; /* 활성 뷰 탭 */
+
+  /* 선 */
+  --color-line: #1a1b1d; /* 패널 테두리, 헤더 밑줄 (--color-border-primary) */
+  --color-line-strong: #232426; /* 입력칸, 카드 테두리 (--color-border-secondary) */
+  --color-line-3: #28282b; /* --color-border-tertiary */
+  --color-edge: rgb(255 255 255 / 0.095); /* 선택 버튼 링 */
+  --color-edge-soft: rgb(255 255 255 / 0.048); /* 설정 그룹 링, 행 구분선 */
+
+  /* 상태 */
+  --color-hover: #191a1b;
+  --color-selected: #232325; /* 사이드바 현재 행 */
+
+  /* 글자 */
+  --color-fg: #ffffff; /* 제목, 현재 행, 행 라벨 (--color-text-primary) */
+  --color-fg-2: #e3e4e6; /* 패널 제목, 본문, 컨트롤 글자 (--color-text-secondary) */
+  --color-fg-3: #959597; /* 메타, 빈 상태, id (--color-text-tertiary) */
+  --color-muted: #919294; /* 사이드바 행, 섹션 라벨 */
+  --color-desc: #98999c; /* 설정 행 설명 */
+  --color-fg-4: #565759; /* placeholder, 흐린 값 (--color-text-quaternary) */
+  --color-item: #e6e7ea; /* 메뉴, 콤보박스 항목 */
+  --color-hint: #a0a1a4; /* 메뉴 항목 뒤 힌트 */
+  --color-menu-hi: #3c3d40; /* 메뉴 하이라이트 */
+
+  /* 브랜드: 주 버튼(#5e6ad2, hover #6974e1), 토글, 포커스 링 #5e69d1 */
+  --color-brand: #5e6ad2;
+  --color-brand-hover: #6974e1;
+  --color-accent: #6f7ffe;
+  --color-link: #828fff;
+  --color-switch-off: #707172;
+  --color-check: #737476;
+
+  /* 상태색 (Linear 초록, 노랑, 빨강, 주황, 파랑) */
+  --color-ok: #26a544;
+  --color-warn: #f0bf00;
+  --color-err: #f34e52;
+  --color-rec: #f34e52;
+  --color-orange: #ff7e40;
+  --color-blue: #4ea7fc;
+
+  /* Geist: label-12, copy-13, label-14 (base), heading-16, heading-20, heading-24, heading-32 */
+  --text-xs: 12px;
+  --text-xs--line-height: 16px;
+  --text-sm: 13px;
+  --text-sm--line-height: 18px;
+  --text-base: 14px;
+  --text-base--line-height: 20px;
+  --text-lg: 16px;
+  --text-lg--line-height: 24px;
+  --text-lg--letter-spacing: -0.32px;
+  --text-xl: 20px;
+  --text-xl--line-height: 26px;
+  --text-xl--letter-spacing: -0.4px;
+  --text-2xl: 24px;
+  --text-2xl--line-height: 32px;
+  --text-2xl--letter-spacing: -0.96px;
+  --text-3xl: 32px;
+  --text-3xl--line-height: 40px;
+  --text-3xl--letter-spacing: -1.28px;
+
+  /* Linear: --font-weight-normal 450, medium 500, semibold 600, bold 700 */
+  --font-weight-normal: 450;
+  --font-weight-medium: 500;
+  --font-weight-semibold: 600;
+  --font-weight-bold: 700;
+
+  /* Linear: 체크박스 3~4, 컨트롤/행 8 (--control-border-radius), 설정 그룹 10,
+     메인 패널/메뉴 12, 버튼과 탭은 완전히 둥글게 */
+  --radius-sm: 4px;
+  --radius-md: 6px;
+  --radius-lg: 8px;
+  --radius-card: 10px;
+  --radius-xl: 12px;
+  --radius-2xl: 16px;
+
+  --shadow-low: 0 0.5px 1px 1px rgb(0 0 0 / 0.3);
+  --shadow-card: 0 0 0 1px rgb(255 255 255 / 0.048), 0 0.5px 1px 1px rgb(0 0 0 / 0.3);
+  --shadow-control: 0 0 0 1px rgb(255 255 255 / 0.095), 0 0.5px 1px 1px rgb(0 0 0 / 0.3);
+  --shadow-menu: 0 0 0 1px #3f4044, 0 3px 8px rgb(0 0 0 / 0.125), 0 2px 5px rgb(0 0 0 / 0.125), 0 1px 1px rgb(0 0 0 / 0.125);
+  --shadow-pop: 0 0 0 1px #3f4044, 0 16px 48px rgb(0 0 0 / 0.45), 0 3px 8px rgb(0 0 0 / 0.125);
+  --shadow-medium: 0 4px 24px rgb(0 0 0 / 0.3);
+}
+
+@layer base {
+  html,
+  body,
+  #root {
+    height: 100%;
+  }
+  body {
+    margin: 0;
+    background: var(--color-frame);
+    color: var(--color-fg);
+    font-family: var(--font-sans);
+    font-size: 14px;
+    line-height: 20px;
+    font-weight: 450;
+    -webkit-font-smoothing: antialiased;
+    font-feature-settings: "cv11", "ss01";
+    user-select: none;
+    overflow: hidden;
+  }
+  /* 실시간 숫자 폭 고정 */
+  .num {
+    font-variant-numeric: tabular-nums;
+  }
+  input,
+  textarea,
+  select {
+    user-select: text;
+  }
+  ::selection {
+    background: color-mix(in srgb, #5e69d1 40%, transparent);
+    color: #fff;
+  }
+  /* Linear: --scrollbar-color lch(37%) */
+  ::-webkit-scrollbar {
+    width: 10px;
+    height: 10px;
+  }
+  ::-webkit-scrollbar-thumb {
+    background: #57585a;
+    border-radius: 999px;
+    border: 3px solid transparent;
+    background-clip: padding-box;
+  }
+  ::-webkit-scrollbar-thumb:hover {
+    background-color: #6b6c6e;
+  }
+  ::-webkit-scrollbar-track {
+    background: transparent;
+  }
+  :focus-visible {
+    outline: 1px solid #5e69d1;
+    outline-offset: 1px;
+  }
+}
+
+@keyframes fade-in {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+@keyframes pop-in {
+  from {
+    opacity: 0;
+    transform: translateY(4px) scale(0.985);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+@keyframes rec-pulse {
+  0%,
+  100% {
+    opacity: 1;
+  }
+  50% {
+    opacity: 0.45;
+  }
+}
+.animate-fade-in {
+  animation: fade-in 150ms ease-out;
+}
+.animate-pop-in {
+  animation: pop-in 180ms cubic-bezier(0.2, 0.8, 0.2, 1);
+}
+.animate-rec {
+  animation: rec-pulse 1.6s ease-in-out infinite;
+}

@@ -1,0 +1,1 @@
+{ "name": "E2E", "actors": [ { "id": 0, "name": "Kim", "body": { "backend": "vmc_in", "id": 0 }, "face": 1, "fingers": 3, "outputs": [ { "port": 39610 } ] } ] }

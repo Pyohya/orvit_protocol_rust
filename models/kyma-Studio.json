@@ -1,0 +1,1159 @@
+{
+  "revision": "RevG",
+  "Left": [
+    {
+      "jointName": "LeftIndexProximal",
+      "bendDriver": "indexBend1",
+      "bendStart": 0,
+      "bendEnd": 1,
+      "startQuatBend": [
+        0.0,
+        0.0,
+        0.0,
+        1.0
+      ],
+      "endQuatBend": [
+        0.0,
+        0.0,
+        0.7071067811865476,
+        0.7071067811865476
+      ],
+      "splayDriver": "globalSplay",
+      "startQuatSplay": [
+        0.0,
+        0.216439592485747,
+        0.0,
+        0.9762960118758058
+      ],
+      "endQuatSplay": [
+        0.0,
+        0.0,
+        0.7071067811865476,
+        0.7071067811865476
+      ],
+      "boneLoc": [
+        -0.05875728000000002,
+        0.00285446017126759,
+        0.015243910000000003
+      ]
+    },
+    {
+      "jointName": "LeftIndexIntermediate",
+      "bendDriver": "indexBend2",
+      "bendStart": 0,
+      "bendEnd": 1,
+      "startQuatBend": [
+        0.0,
+        0.0,
+        0.0,
+        1.0
+      ],
+      "endQuatBend": [
+        0.0,
+        0.0,
+        0.7071067811865476,
+        0.7071067811865476
+      ],
+      "splayDriver": "None",
+      "startQuatSplay": [
+        0.0,
+        0.0,
+        0.0,
+        1.0
+      ],
+      "endQuatSplay": [
+        0.0,
+        0.0,
+        0.7071067811865476,
+        0.7071067811865476
+      ],
+      "boneLoc": [
+        -0.022082029999999975,
+        -0.001956460117387735,
+        -0.0003965000000000019
+      ]
+    },
+    {
+      "jointName": "LeftIndexDistal",
+      "bendDriver": "indexBend2",
+      "bendStart": 0,
+      "bendEnd": 1,
+      "startQuatBend": [
+        0.0,
+        0.0,
+        0.0,
+        1.0
+      ],
+      "endQuatBend": [
+        0.0,
+        0.0,
+        0.7071067811865476,
+        0.7071067811865476
+      ],
+      "splayDriver": "None",
+      "startQuatSplay": [
+        0.0,
+        0.0,
+        0.0,
+        1.0
+      ],
+      "endQuatSplay": [
+        0.0,
+        0.0,
+        0.7071067811865476,
+        0.7071067811865476
+      ],
+      "boneLoc": [
+        -0.015922430000000036,
+        -0.00044179002650736267,
+        -0.0011363299999999988
+      ]
+    },
+    {
+      "jointName": "LeftMiddleProximal",
+      "bendDriver": "middleBend1",
+      "bendStart": 0,
+      "bendEnd": 1,
+      "startQuatBend": [
+        0.0,
+        0.0,
+        0.0,
+        1.0
+      ],
+      "endQuatBend": [
+        0.0,
+        0.0,
+        0.7071067811865476,
+        0.7071067811865476
+      ],
+      "splayDriver": "globalSplay",
+      "startQuatSplay": [
+        0.0,
+        0.07265507412821669,
+        0.0,
+        0.9973571277147536
+      ],
+      "endQuatSplay": [
+        0.0,
+        0.0,
+        0.7071067811865476,
+        0.7071067811865476
+      ],
+      "boneLoc": [
+        -0.05479995000000003,
+        0.00013137000788205456,
+        0.002707440000000001
+      ]
+    },
+    {
+      "jointName": "LeftMiddleIntermediate",
+      "bendDriver": "middleBend2",
+      "bendStart": 0,
+      "bendEnd": 1,
+      "startQuatBend": [
+        0.0,
+        0.0,
+        0.0,
+        1.0
+      ],
+      "endQuatBend": [
+        0.0,
+        0.0,
+        0.7071067811865476,
+        0.7071067811865476
+      ],
+      "splayDriver": "None",
+      "startQuatSplay": [
+        0.0,
+        0.0,
+        0.0,
+        1.0
+      ],
+      "endQuatSplay": [
+        0.0,
+        0.0,
+        0.7071067811865476,
+        0.7071067811865476
+      ],
+      "boneLoc": [
+        -0.02435124000000002,
+        -0.0005972400358342611,
+        0.0001733399999999996
+      ]
+    },
+    {
+      "jointName": "LeftMiddleDistal",
+      "bendDriver": "middleBend2",
+      "bendStart": 0,
+      "bendEnd": 1,
+      "startQuatBend": [
+        0.0,
+        0.0,
+        0.0,
+        1.0
+      ],
+      "endQuatBend": [
+        0.0,
+        0.0,
+        0.7071067811865476,
+        0.7071067811865476
+      ],
+      "splayDriver": "None",
+      "startQuatSplay": [
+        0.0,
+        0.0,
+        0.0,
+        1.0
+      ],
+      "endQuatSplay": [
+        0.0,
+        0.0,
+        0.7071067811865476,
+        0.7071067811865476
+      ],
+      "boneLoc": [
+        -0.017604169999999898,
+        -0.0012245200734712113,
+        -0.0004842000000000013
+      ]
+    },
+    {
+      "jointName": "LeftRingProximal",
+      "bendDriver": "ringBend1",
+      "bendStart": 0,
+      "bendEnd": 1,
+      "startQuatBend": [
+        0.0,
+        0.0,
+        0.0,
+        1.0
+      ],
+      "endQuatBend": [
+        0.0,
+        0.0,
+        0.7071067811865476,
+        0.7071067811865476
+      ],
+      "splayDriver": "globalSplay",
+      "startQuatSplay": [
+        0.0,
+        -0.07265507412821669,
+        0.0,
+        0.9973571277147536
+      ],
+      "endQuatSplay": [
+        0.0,
+        0.0,
+        0.7071067811865476,
+        0.7071067811865476
+      ],
+      "boneLoc": [
+        -0.05198005000000002,
+        -0.0022879901372795074,
+        -0.00877443
+      ]
+    },
+    {
+      "jointName": "LeftRingIntermediate",
+      "bendDriver": "ringBend2",
+      "bendStart": 0,
+      "bendEnd": 1,
+      "startQuatBend": [
+        0.0,
+        0.0,
+        0.0,
+        1.0
+      ],
+      "endQuatBend": [
+        0.0,
+        0.0,
+        0.7071067811865476,
+        0.7071067811865476
+      ],
+      "splayDriver": "None",
+      "startQuatSplay": [
+        0.0,
+        0.0,
+        0.0,
+        1.0
+      ],
+      "endQuatSplay": [
+        0.0,
+        0.0,
+        0.7071067811865476,
+        0.7071067811865476
+      ],
+      "boneLoc": [
+        -0.024823489999999993,
+        -0.0006654200399252375,
+        0.0004629299999999992
+      ]
+    },
+    {
+      "jointName": "LeftRingDistal",
+      "bendDriver": "ringBend2",
+      "bendStart": 0,
+      "bendEnd": 1,
+      "startQuatBend": [
+        0.0,
+        0.0,
+        0.0,
+        1.0
+      ],
+      "endQuatBend": [
+        0.0,
+        0.0,
+        0.7071067811865476,
+        0.7071067811865476
+      ],
+      "splayDriver": "None",
+      "startQuatSplay": [
+        0.0,
+        0.0,
+        0.0,
+        1.0
+      ],
+      "endQuatSplay": [
+        0.0,
+        0.0,
+        0.7071067811865476,
+        0.7071067811865476
+      ],
+      "boneLoc": [
+        -0.017080239999999948,
+        -0.00018609001116530523,
+        0.0009462099999999963
+      ]
+    },
+    {
+      "jointName": "LeftLittleProximal",
+      "bendDriver": "pinkyBend1",
+      "bendStart": 0,
+      "bendEnd": 1,
+      "startQuatBend": [
+        0.0,
+        0.0,
+        0.0,
+        1.0
+      ],
+      "endQuatBend": [
+        0.0,
+        0.0,
+        0.7071067811865476,
+        0.7071067811865476
+      ],
+      "splayDriver": "globalSplay",
+      "startQuatSplay": [
+        0.0,
+        -0.21643950726714967,
+        0.0,
+        0.9762960307683082
+      ],
+      "endQuatSplay": [
+        0.0,
+        0.0,
+        0.7071067811865476,
+        0.7071067811865476
+      ],
+      "boneLoc": [
+        -0.05125710999999995,
+        -0.0034176102050567183,
+        -0.020284229999999993
+      ]
+    },
+    {
+      "jointName": "LeftLittleIntermediate",
+      "bendDriver": "pinkyBend2",
+      "bendStart": 0,
+      "bendEnd": 1,
+      "startQuatBend": [
+        0.0,
+        0.0,
+        0.0,
+        1.0
+      ],
+      "endQuatBend": [
+        0.0,
+        0.0,
+        0.7071067811865476,
+        0.7071067811865476
+      ],
+      "splayDriver": "None",
+      "startQuatSplay": [
+        0.0,
+        0.0,
+        0.0,
+        1.0
+      ],
+      "endQuatSplay": [
+        0.0,
+        0.0,
+        0.7071067811865476,
+        0.7071067811865476
+      ],
+      "boneLoc": [
+        -0.017578899999999963,
+        -0.0018572802228736408,
+        0.0009257099999999952
+      ]
+    },
+    {
+      "jointName": "LeftLittleDistal",
+      "bendDriver": "pinkyBend2",
+      "bendStart": 0,
+      "bendEnd": 1,
+      "startQuatBend": [
+        0.0,
+        0.0,
+        0.0,
+        1.0
+      ],
+      "endQuatBend": [
+        0.0,
+        0.0,
+        0.7071067811865476,
+        0.7071067811865476
+      ],
+      "splayDriver": "None",
+      "startQuatSplay": [
+        0.0,
+        0.0,
+        0.0,
+        1.0
+      ],
+      "endQuatSplay": [
+        0.0,
+        0.0,
+        0.7071067811865476,
+        0.7071067811865476
+      ],
+      "boneLoc": [
+        -0.012173410000000048,
+        -0.0008362601003510406,
+        0.0017102500000000021
+      ]
+    },
+    {
+      "jointName": "LeftThumbMetacarpal",
+      "bendDriver": "thumbBend1",
+      "bendStart": 0,
+      "bendEnd": 0.5,
+      "startQuatBend": [
+        0.0,
+        0.0,
+        0.0,
+        1.0
+      ],
+      "endQuatBend": [
+        0.0016900166329247295,
+        -0.29673811419950286,
+        0.001657821541548802,
+        0.9549559607923497
+      ],
+      "splayDriver": "thumbSplay",
+      "startQuatSplay": [
+        0.06783466708640856,
+        0.09010695433499549,
+        0.23156141882927467,
+        0.9662600602485443
+      ],
+      "endQuatSplay": [
+        0.33006437424523727,
+        -0.19160467997152894,
+        0.16477283710388324,
+        0.9095026484952339
+      ],
+      "boneLoc": [
+        -0.025470940000000015,
+        -0.009034760542085678,
+        0.014875219999999998
+      ]
+    },
+    {
+      "jointName": "LeftThumbMetacarpal",
+      "bendDriver": "thumbBend1",
+      "bendStart": 0.5,
+      "bendEnd": 1,
+      "startQuatBend": [
+        0.0016900166329247295,
+        -0.29673811419950286,
+        0.001657821541548802,
+        0.9549559607923497
+      ],
+      "endQuatBend": [
+        0.3243879565295197,
+        -0.3506060951302331,
+        -0.023538924787758552,
+        0.8782333054126157
+      ],
+      "splayDriver": "thumbSplay",
+      "startQuatSplay": [
+        0.33006437424523727,
+        -0.19160467997152894,
+        0.16477283710388324,
+        0.9095026484952339
+      ],
+      "endQuatSplay": [
+        0.3147019654616144,
+        -0.3477015684341599,
+        0.08063528253736112,
+        0.8795250101350968
+      ],
+      "boneLoc": [
+        -0.025470940000000015,
+        -0.009034760542085678,
+        0.014875219999999998
+      ]
+    },
+    {
+      "jointName": "LeftThumbProximal",
+      "bendDriver": "thumbBend1",
+      "bendStart": 0,
+      "bendEnd": 1,
+      "startQuatBend": [
+        0.0,
+        0.0,
+        0.0,
+        1.0
+      ],
+      "endQuatBend": [
+        0.0,
+        -0.4383711713976797,
+        0.0,
+        0.8987940342967493
+      ],
+      "splayDriver": "None",
+      "startQuatSplay": [
+        0.0,
+        0.0,
+        0.0,
+        1.0
+      ],
+      "endQuatSplay": [
+        0.0,
+        -0.4383711713976797,
+        0.0,
+        0.8987940342967493
+      ],
+      "boneLoc": [
+        -0.015354820000000019,
+        -0.0029373101762386966,
+        0.01586662
+      ]
+    },
+    {
+      "jointName": "LeftThumbDistal",
+      "bendDriver": "thumbBend2",
+      "bendStart": 0,
+      "bendEnd": 1,
+      "startQuatBend": [
+        0.0,
+        0.0,
+        0.0,
+        1.0
+      ],
+      "endQuatBend": [
+        0.0,
+        -0.7071067811865476,
+        0.0,
+        0.7071067811865476
+      ],
+      "splayDriver": "None",
+      "startQuatSplay": [
+        0.0,
+        0.0,
+        0.0,
+        1.0
+      ],
+      "endQuatSplay": [
+        0.0,
+        -0.7071067811865476,
+        0.0,
+        0.7071067811865476
+      ],
+      "boneLoc": [
+        -0.01292472999999994,
+        -0.001848820110929239,
+        0.00897952
+      ]
+    }
+  ],
+  "Right": [
+    {
+      "jointName": "RightIndexProximal",
+      "bendDriver": "indexBend1",
+      "bendStart": 0,
+      "bendEnd": 1,
+      "startQuatBend": [
+        0.0,
+        0.0,
+        0.0,
+        1.0
+      ],
+      "endQuatBend": [
+        0.0,
+        0.0,
+        -0.7071067811865476,
+        0.7071067811865476
+      ],
+      "splayDriver": "globalSplay",
+      "startQuatSplay": [
+        0.0,
+        -0.21643950726714967,
+        0.0,
+        0.9762960307683082
+      ],
+      "endQuatSplay": [
+        0.0,
+        0.0,
+        -0.7071067811865476,
+        0.7071067811865476
+      ],
+      "boneLoc": [
+        0.05875686000000002,
+        0.002857330171439827,
+        0.015243770000000002
+      ]
+    },
+    {
+      "jointName": "RightIndexIntermediate",
+      "bendDriver": "indexBend2",
+      "bendStart": 0,
+      "bendEnd": 1,
+      "startQuatBend": [
+        0.0,
+        0.0,
+        0.0,
+        1.0
+      ],
+      "endQuatBend": [
+        0.0,
+        0.0,
+        -0.7071067811865476,
+        0.7071067811865476
+      ],
+      "splayDriver": "None",
+      "startQuatSplay": [
+        0.0,
+        0.0,
+        0.0,
+        1.0
+      ],
+      "endQuatSplay": [
+        0.0,
+        0.0,
+        -0.7071067811865476,
+        0.7071067811865476
+      ],
+      "boneLoc": [
+        0.022081549999999978,
+        -0.001956470117388278,
+        -0.00039648999999999826
+      ]
+    },
+    {
+      "jointName": "RightIndexDistal",
+      "bendDriver": "indexBend2",
+      "bendStart": 0,
+      "bendEnd": 1,
+      "startQuatBend": [
+        0.0,
+        0.0,
+        0.0,
+        1.0
+      ],
+      "endQuatBend": [
+        0.0,
+        0.0,
+        -0.7071067811865476,
+        0.7071067811865476
+      ],
+      "splayDriver": "None",
+      "startQuatSplay": [
+        0.0,
+        0.0,
+        0.0,
+        1.0
+      ],
+      "endQuatSplay": [
+        0.0,
+        0.0,
+        -0.7071067811865476,
+        0.7071067811865476
+      ],
+      "boneLoc": [
+        0.015922970000000022,
+        -0.000443810026628455,
+        -0.0011364799999999998
+      ]
+    },
+    {
+      "jointName": "RightMiddleProximal",
+      "bendDriver": "middleBend1",
+      "bendStart": 0,
+      "bendEnd": 1,
+      "startQuatBend": [
+        0.0,
+        0.0,
+        0.0,
+        1.0
+      ],
+      "endQuatBend": [
+        0.0,
+        0.0,
+        -0.7071067811865476,
+        0.7071067811865476
+      ],
+      "splayDriver": "globalSplay",
+      "startQuatSplay": [
+        0.0,
+        -0.07265507412821669,
+        0.0,
+        0.9973571277147536
+      ],
+      "endQuatSplay": [
+        0.0,
+        0.0,
+        -0.7071067811865476,
+        0.7071067811865476
+      ],
+      "boneLoc": [
+        0.05479995000000003,
+        0.00013459000807543477,
+        0.0027073600000000033
+      ]
+    },
+    {
+      "jointName": "RightMiddleIntermediate",
+      "bendDriver": "middleBend2",
+      "bendStart": 0,
+      "bendEnd": 1,
+      "startQuatBend": [
+        0.0,
+        0.0,
+        0.0,
+        1.0
+      ],
+      "endQuatBend": [
+        0.0,
+        0.0,
+        -0.7071067811865476,
+        0.7071067811865476
+      ],
+      "splayDriver": "None",
+      "startQuatSplay": [
+        0.0,
+        0.0,
+        0.0,
+        1.0
+      ],
+      "endQuatSplay": [
+        0.0,
+        0.0,
+        -0.7071067811865476,
+        0.7071067811865476
+      ],
+      "boneLoc": [
+        0.02435124000000002,
+        -0.0005984300359057215,
+        0.00017346999999999559
+      ]
+    },
+    {
+      "jointName": "RightMiddleDistal",
+      "bendDriver": "middleBend2",
+      "bendStart": 0,
+      "bendEnd": 1,
+      "startQuatBend": [
+        0.0,
+        0.0,
+        0.0,
+        1.0
+      ],
+      "endQuatBend": [
+        0.0,
+        0.0,
+        -0.7071067811865476,
+        0.7071067811865476
+      ],
+      "splayDriver": "None",
+      "startQuatSplay": [
+        0.0,
+        0.0,
+        0.0,
+        1.0
+      ],
+      "endQuatSplay": [
+        0.0,
+        0.0,
+        -0.7071067811865476,
+        0.7071067811865476
+      ],
+      "boneLoc": [
+        0.017604639999999918,
+        -0.0012263100735786737,
+        -0.0004843699999999984
+      ]
+    },
+    {
+      "jointName": "RightRingProximal",
+      "bendDriver": "ringBend1",
+      "bendStart": 0,
+      "bendEnd": 1,
+      "startQuatBend": [
+        0.0,
+        0.0,
+        0.0,
+        1.0
+      ],
+      "endQuatBend": [
+        0.0,
+        0.0,
+        -0.7071067811865476,
+        0.7071067811865476
+      ],
+      "splayDriver": "globalSplay",
+      "startQuatSplay": [
+        0.0,
+        0.07265507412821669,
+        0.0,
+        0.9973571277147536
+      ],
+      "endQuatSplay": [
+        0.0,
+        0.0,
+        -0.7071067811865476,
+        0.7071067811865476
+      ],
+      "boneLoc": [
+        0.05197963000000001,
+        -0.0022869101372147327,
+        -0.008774539999999997
+      ]
+    },
+    {
+      "jointName": "RightRingIntermediate",
+      "bendDriver": "ringBend2",
+      "bendStart": 0,
+      "bendEnd": 1,
+      "startQuatBend": [
+        0.0,
+        0.0,
+        0.0,
+        1.0
+      ],
+      "endQuatBend": [
+        0.0,
+        0.0,
+        -0.7071067811865476,
+        0.7071067811865476
+      ],
+      "splayDriver": "None",
+      "startQuatSplay": [
+        0.0,
+        0.0,
+        0.0,
+        1.0
+      ],
+      "endQuatSplay": [
+        0.0,
+        0.0,
+        -0.7071067811865476,
+        0.7071067811865476
+      ],
+      "boneLoc": [
+        0.024824030000000052,
+        -0.0006654300399257806,
+        0.0004629299999999992
+      ]
+    },
+    {
+      "jointName": "RightRingDistal",
+      "bendDriver": "ringBend2",
+      "bendStart": 0,
+      "bendEnd": 1,
+      "startQuatBend": [
+        0.0,
+        0.0,
+        0.0,
+        1.0
+      ],
+      "endQuatBend": [
+        0.0,
+        0.0,
+        -0.7071067811865476,
+        0.7071067811865476
+      ],
+      "splayDriver": "None",
+      "startQuatSplay": [
+        0.0,
+        0.0,
+        0.0,
+        1.0
+      ],
+      "endQuatSplay": [
+        0.0,
+        0.0,
+        -0.7071067811865476,
+        0.7071067811865476
+      ],
+      "boneLoc": [
+        0.01707988999999998,
+        -0.0001862000111718487,
+        0.0009462099999999963
+      ]
+    },
+    {
+      "jointName": "RightLittleProximal",
+      "bendDriver": "pinkyBend1",
+      "bendStart": 0,
+      "bendEnd": 1,
+      "startQuatBend": [
+        0.0,
+        0.0,
+        0.0,
+        1.0
+      ],
+      "endQuatBend": [
+        0.0,
+        0.0,
+        -0.7071067811865476,
+        0.7071067811865476
+      ],
+      "splayDriver": "globalSplay",
+      "startQuatSplay": [
+        0.0,
+        0.216439592485747,
+        0.0,
+        0.9762960118758058
+      ],
+      "endQuatSplay": [
+        0.0,
+        0.0,
+        -0.7071067811865476,
+        0.7071067811865476
+      ],
+      "boneLoc": [
+        0.051256269999999944,
+        -0.0034165402049923443,
+        -0.020284289999999996
+      ]
+    },
+    {
+      "jointName": "RightLittleIntermediate",
+      "bendDriver": "pinkyBend2",
+      "bendStart": 0,
+      "bendEnd": 1,
+      "startQuatBend": [
+        0.0,
+        0.0,
+        0.0,
+        1.0
+      ],
+      "endQuatBend": [
+        0.0,
+        0.0,
+        -0.7071067811865476,
+        0.7071067811865476
+      ],
+      "splayDriver": "None",
+      "startQuatSplay": [
+        0.0,
+        0.0,
+        0.0,
+        1.0
+      ],
+      "endQuatSplay": [
+        0.0,
+        0.0,
+        -0.7071067811865476,
+        0.7071067811865476
+      ],
+      "boneLoc": [
+        0.017579260000000048,
+        -0.0018572801114369497,
+        0.0009257199999999965
+      ]
+    },
+    {
+      "jointName": "RightLittleDistal",
+      "bendDriver": "pinkyBend2",
+      "bendStart": 0,
+      "bendEnd": 1,
+      "startQuatBend": [
+        0.0,
+        0.0,
+        0.0,
+        1.0
+      ],
+      "endQuatBend": [
+        0.0,
+        0.0,
+        -0.7071067811865476,
+        0.7071067811865476
+      ],
+      "splayDriver": "None",
+      "startQuatSplay": [
+        0.0,
+        0.0,
+        0.0,
+        1.0
+      ],
+      "endQuatSplay": [
+        0.0,
+        0.0,
+        -0.7071067811865476,
+        0.7071067811865476
+      ],
+      "boneLoc": [
+        0.012174010000000025,
+        -0.0008378000502679584,
+        0.0017100800000000049
+      ]
+    },
+    {
+      "jointName": "RightThumbMetacarpal",
+      "bendDriver": "thumbBend1",
+      "bendStart": 0,
+      "bendEnd": 0.5,
+      "startQuatBend": [
+        0.0,
+        0.0,
+        0.0,
+        1.0
+      ],
+      "endQuatBend": [
+        0.030785994871035307,
+        0.3092228787581214,
+        0.042230857197150924,
+        0.9495525201234182
+      ],
+      "splayDriver": "thumbSplay",
+      "startQuatSplay": [
+        0.06885353643718908,
+        -0.07880993767002491,
+        -0.23491762054276696,
+        0.9663653014275005
+      ],
+      "endQuatSplay": [
+        0.19202448950670822,
+        0.2479065951282604,
+        -0.24131547668016923,
+        0.9183875849750058
+      ],
+      "boneLoc": [
+        0.025470589999999974,
+        -0.009032970541978358,
+        0.014875180000000002
+      ]
+    },
+    {
+      "jointName": "RightThumbMetacarpal",
+      "bendDriver": "thumbBend1",
+      "bendStart": 0.5,
+      "bendEnd": 1,
+      "startQuatBend": [
+        0.030785994871035307,
+        0.3092228787581214,
+        0.042230857197150924,
+        0.9495525201234182
+      ],
+      "endQuatBend": [
+        0.30998104461278825,
+        0.3564679119470107,
+        0.03331039999862366,
+        0.8807569454649985
+      ],
+      "splayDriver": "thumbSplay",
+      "startQuatSplay": [
+        0.19202448950670822,
+        0.2479065951282604,
+        -0.24131547668016923,
+        0.9183875849750058
+      ],
+      "endQuatSplay": [
+        0.2998259523829748,
+        0.3568164152651497,
+        -0.07203643052924254,
+        0.8818147179263772
+      ],
+      "boneLoc": [
+        0.025470589999999974,
+        -0.009032970541978358,
+        0.014875180000000002
+      ]
+    },
+    {
+      "jointName": "RightThumbProximal",
+      "bendDriver": "thumbBend1",
+      "bendStart": 0,
+      "bendEnd": 1,
+      "startQuatBend": [
+        0.0,
+        0.0,
+        0.0,
+        1.0
+      ],
+      "endQuatBend": [
+        -1.7136329490199274e-07,
+        0.441166962046253,
+        -7.450577668499131e-08,
+        0.8974250451145461
+      ],
+      "splayDriver": "None",
+      "startQuatSplay": [
+        0.0,
+        0.0,
+        0.0,
+        1.0
+      ],
+      "endQuatSplay": [
+        -1.7136329490199274e-07,
+        0.441166962046253,
+        -7.450577668499131e-08,
+        0.8974250451145461
+      ],
+      "boneLoc": [
+        0.015354209999999995,
+        -0.0029398201763891053,
+        0.015867469999999998
+      ]
+    },
+    {
+      "jointName": "RightThumbDistal",
+      "bendDriver": "thumbBend2",
+      "bendStart": 0,
+      "bendEnd": 1,
+      "startQuatBend": [
+        0.0,
+        0.0,
+        0.0,
+        1.0
+      ],
+      "endQuatBend": [
+        0.0,
+        0.7071067811865476,
+        0.0,
+        0.7071067811865476
+      ],
+      "splayDriver": "None",
+      "startQuatSplay": [
+        0.0,
+        0.0,
+        0.0,
+        1.0
+      ],
+      "endQuatSplay": [
+        0.0,
+        0.7071067811865476,
+        0.0,
+        0.7071067811865476
+      ],
+      "boneLoc": [
+        0.012924730000000082,
+        -0.0018488101109285539,
+        0.00897919
+      ]
+    }
+  ]
+}

@@ -1,0 +1,23 @@
+[package]
+name = "orvit-sources"
+description = "Input sources for Orvit: ChingMu VRPN, OptiTrack NatNet, Vicon, FaceMotion3D, StretchSense, VMC"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+
+[dependencies]
+orvit-osc.workspace = true
+orvit-vmc.workspace = true
+orvit-core.workspace = true
+glam.workspace = true
+crossbeam-channel.workspace = true
+parking_lot.workspace = true
+libloading.workspace = true
+socket2.workspace = true
+tracing.workspace = true
+thiserror.workspace = true
+anyhow.workspace = true
+encoding_rs = "0.8"
+serde.workspace = true
+serde_json.workspace = true

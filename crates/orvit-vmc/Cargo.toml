@@ -1,0 +1,15 @@
+[package]
+name = "orvit-vmc"
+description = "VMC protocol (Virtual Motion Capture) message model, packer, sender and receiver"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+
+[dependencies]
+orvit-osc.workspace = true
+glam.workspace = true
+serde.workspace = true
+socket2.workspace = true
+thiserror.workspace = true
+tracing.workspace = true

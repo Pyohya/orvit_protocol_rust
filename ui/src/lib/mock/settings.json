@@ -1,0 +1,6 @@
+{
+  "output": { "target_host": "127.0.0.1", "max_face_rate": 0 },
+  "vmc_in": { "enabled": true, "listeners": [ { "id": 0, "name": "TestIn", "port": 39600 } ] },
+  "face": { "enabled": true, "listen_port": 49990, "devices": [ { "id": 1, "ip": "", "alias": "Phone", "app": "passive" } ] },
+  "fingers": { "enabled": true, "listen_port": 9410 }
+}

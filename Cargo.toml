@@ -1,0 +1,41 @@
+[workspace]
+resolver = "3"
+members = ["crates/*"]
+
+[workspace.package]
+version = "1.0.0"
+edition = "2024"
+rust-version = "1.85"
+license = "LicenseRef-Proprietary"
+authors = ["Orvit"]
+repository = ""
+
+[workspace.dependencies]
+orvit-osc = { path = "crates/orvit-osc" }
+orvit-vmc = { path = "crates/orvit-vmc" }
+orvit-core = { path = "crates/orvit-core" }
+orvit-sources = { path = "crates/orvit-sources" }
+
+glam = { version = "0.34", features = ["serde"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+crossbeam-channel = "0.5"
+parking_lot = "0.12"
+libloading = "0.9"
+tracing = "0.1"
+tracing-subscriber = { version = "0.3", features = ["env-filter", "fmt"] }
+thiserror = "2"
+anyhow = "1"
+socket2 = { version = "0.6", features = ["all"] }
+clap = { version = "4", features = ["derive"] }
+directories = "6"
+
+[profile.release]
+opt-level = 3
+lto = "thin"
+codegen-units = 1
+panic = "unwind"
+strip = "debuginfo"
+
+[profile.dev.package."*"]
+opt-level = 2

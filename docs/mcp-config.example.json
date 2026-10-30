@@ -1,0 +1,11 @@
+{
+  "mcpServers": {
+    "orvit": {
+      "command": "C:/Program Files/Orvit Protocol/orvit.exe",
+      "args": ["mcp"],
+      "env": {
+        "ORVIT_API_URL": "http://127.0.0.1:9989"
+      }
+    }
+  }
+}

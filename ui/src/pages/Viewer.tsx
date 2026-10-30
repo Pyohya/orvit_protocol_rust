@@ -1,0 +1,534 @@
+// 3D 뷰. 액터마다 지금 보내는 포즈를 그린다
+
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, type RefObject } from "react";
+import { Canvas, useFrame, useThree } from "@react-three/fiber";
+import { Billboard, Html, Line } from "@react-three/drei";
+import { BufferAttribute, BufferGeometry, Mesh, OrthographicCamera, PerspectiveCamera, PlaneGeometry, Quaternion, Spherical, Vector3 } from "three";
+import { OrbitControls } from "three/examples/jsm/controls/OrbitControls.js";
+import { Check, ChevronDown, RotateCcw } from "lucide-react";
+import { useApp } from "../lib/store";
+import { hz } from "../lib/format";
+import { cx, IconButton } from "../components/ui";
+import { Menu } from "../screens/Hub";
+import type { ActorTelemetry, Telemetry } from "../lib/types";
+import { actorColor } from "./actors-parts";
+import { gridMaterial, jointMaterial, TOKENS } from "./viewer-gl";
+
+type View = "free" | "front" | "side" | "top";
+type Vec3 = [number, number, number];
+
+const VIEWS: { v: View; label: string; key: string; hud: string }[] = [
+  { v: "free", label: "자유", key: "1", hud: "원근 · 자유" },
+  { v: "front", label: "정면", key: "2", hud: "직교 · 정면" },
+  { v: "side", label: "측면", key: "3", hud: "직교 · 측면" },
+  { v: "top", label: "위", key: "4", hud: "직교 · 위" },
+];
+
+// 직교 시점 각도 (theta, phi)
+const ORTHO: Record<Exclude<View, "free">, [number, number]> = {
+  front: [0, Math.PI / 2],
+  side: [-Math.PI / 2, Math.PI / 2],
+  top: [0, 1e-4],
+};
+const HOME = { yaw: 0.5, pitch: 0.28, distance: 4.2, target: new Vector3(0, 0.9, 0) };
+const FOV = 40;
+
+// Unity는 왼손 좌표계(+Z 앞). Z를 뒤집어야 화면 오른쪽이 +X
+const p3 = (v: Vec3): Vec3 => [v[0], v[1], -v[2]];
+
+interface Display {
+  grid: boolean;
+  names: boolean;
+  fingers: boolean;
+  props: boolean;
+}
+
+interface Goal {
+  theta: number;
+  phi: number;
+  radius: number;
+  target: Vector3;
+}
+
+// 카메라와 컨트롤은 React 밖에 둔다. 페이지를 옮겨도 시점이 남고, 돌리는 중에 리렌더가 없다
+interface Rig {
+  view: View;
+  persp: PerspectiveCamera;
+  ortho: OrthographicCamera;
+  target: Vector3;
+  controls: OrbitControls | null;
+  goal: Goal | null;
+  free: { pos: Vector3; target: Vector3 };
+}
+
+function makeRig(): Rig {
+  const persp = new PerspectiveCamera(FOV, 1, 0.05, 400);
+  persp.position.copy(HOME.target).add(new Vector3().setFromSphericalCoords(HOME.distance, Math.PI / 2 - HOME.pitch, -HOME.yaw));
+  const ortho = new OrthographicCamera(-1, 1, 1, -1, -400, 400);
+  return { view: "free", persp, ortho, target: HOME.target.clone(), controls: null, goal: null, free: { pos: persp.position.clone(), target: HOME.target.clone() } };
+}
+
+const homeGoal = (): Goal => ({ theta: -HOME.yaw, phi: Math.PI / 2 - HOME.pitch, radius: HOME.distance, target: HOME.target.clone() });
+
+// 페이지 전환 후에도 유지
+let savedRig: Rig | null = null;
+let lastDisplay: Display = { grid: true, names: true, fingers: true, props: true };
+
+export default function Viewer() {
+  const tel = useApp((s) => s.tel);
+  const scene = useApp((s) => s.scene);
+  const rig = useMemo(() => savedRig ?? (savedRig = makeRig()), []);
+  const [view, setView] = useState<View>(rig.view);
+  const [display, setDisplayState] = useState<Display>(lastDisplay);
+  const [menu, setMenu] = useState(false);
+  const gizmo = useRef<SVGSVGElement>(null);
+  const fps = useRef<HTMLSpanElement>(null);
+
+  const setDisplay = (patch: Partial<Display>) => {
+    lastDisplay = { ...display, ...patch };
+    setDisplayState(lastDisplay);
+  };
+
+  const resetCamera = () => {
+    setView("free");
+    rig.goal = homeGoal();
+  };
+
+  const recenter = () => {
+    const c = rig.controls;
+    if (!c) return;
+    if (rig.view === "free") {
+      const s = new Spherical().setFromVector3(rig.persp.position.clone().sub(c.target));
+      rig.goal = { theta: s.theta, phi: s.phi, radius: s.radius, target: HOME.target.clone() };
+    } else {
+      const d = HOME.target.clone().sub(c.target);
+      c.target.add(d);
+      rig.ortho.position.add(d);
+    }
+  };
+
+  useEffect(() => {
+    const k = (e: KeyboardEvent) => {
+      if (e.ctrlKey || e.altKey || e.metaKey || e.shiftKey) return;
+      const el = e.target as HTMLElement | null;
+      if (el && (el.tagName === "INPUT" || el.tagName === "TEXTAREA" || el.tagName === "SELECT" || el.isContentEditable)) return;
+      const hit = VIEWS.find((x) => x.key === e.key);
+      if (hit) setView(hit.v);
+      else if (e.key.toLowerCase() === "f") resetCamera();
+    };
+    window.addEventListener("keydown", k);
+    return () => window.removeEventListener("keydown", k);
+  }, []);
+
+  const shown = (tel?.actors ?? [])
+    .map((a, i) => ({ a, color: actorColor(scene, a.id, i) }))
+    .filter(({ a }) => a.skeleton && a.body_age_ms != null && a.body_age_ms <= 3000);
+  const ortho = view !== "free";
+
+  return (
+    <div className="relative min-h-0 flex-1 overflow-hidden bg-linear-to-b from-raised to-well" onDoubleClick={recenter}>
+      <Canvas flat dpr={[1, 2]} gl={{ antialias: true, alpha: true }}>
+        <Director rig={rig} view={view} />
+        <Meters gizmo={gizmo} fps={fps} />
+        {display.grid && <Grid rig={rig} view={view} />}
+        {shown.map(({ a, color }) => (
+          <ActorRig key={a.id} actor={a} color={color} names={display.names} fingers={display.fingers} />
+        ))}
+        {display.props && <Props props={tel?.props ?? []} />}
+      </Canvas>
+
+      <div className="pointer-events-none absolute top-3.5 left-4 z-10 space-y-2">
+        <div className="text-sm font-medium text-fg-2">{VIEWS.find((x) => x.v === view)!.hud}</div>
+        {shown.length > 0 && (
+          <div className="space-y-1">
+            {shown.map(({ a, color }) => (
+              <div key={a.id} className="flex h-5 items-center gap-2 text-xs">
+                <span className="h-3 w-[3px] rounded-full" style={{ background: color }} />
+                <span className="font-medium text-fg">{a.name}</span>
+                <span className="num text-fg-3">
+                  바디 {hz(a.body_hz)}
+                  {a.face_hz > 0.5 && ` · 얼굴 ${hz(a.face_hz)}`}
+                </span>
+              </div>
+            ))}
+          </div>
+        )}
+      </div>
+
+      <Toolbar view={view} onView={setView} onReset={resetCamera} menu={menu} setMenu={setMenu} display={display} setDisplay={setDisplay} />
+
+      {shown.length === 0 && (
+        <div className="pointer-events-none absolute inset-0 flex flex-col items-center justify-center gap-1.5 text-center">
+          <div className="text-fg-3">수신 중인 바디 데이터가 없어요</div>
+          <div className="text-sm text-desc">액터에 바디 입력을 연결하면 여기서 움직임을 볼 수 있어요</div>
+        </div>
+      )}
+
+      <svg ref={gizmo} width={72} height={72} viewBox="0 0 72 72" className="pointer-events-none absolute bottom-3 left-3 z-10">
+        <circle cx={36} cy={36} r={33} className="fill-frame/40 stroke-line-strong" strokeWidth={1} />
+        {AXES.map((a) => (
+          <g key={a.label} data-axis={a.label}>
+            <line x1={36} y1={36} x2={36} y2={36} stroke={a.color} strokeWidth={a.neg ? 1 : 1.75} strokeOpacity={a.neg ? 0.45 : 1} strokeLinecap="round" />
+            <circle cx={36} cy={36} r={a.neg ? 2.5 : 7} fill={a.neg ? "none" : a.color} stroke={a.color} strokeOpacity={a.neg ? 0.55 : 1} />
+            {!a.neg && (
+              <text x={36} y={36} textAnchor="middle" dominantBaseline="central" className="fill-frame text-[9px] font-semibold">
+                {a.label}
+              </text>
+            )}
+          </g>
+        ))}
+      </svg>
+
+      <div className="pointer-events-none absolute right-4 bottom-3 z-10 flex items-center gap-3 text-xs whitespace-nowrap text-fg-3">
+        <span>{ortho ? "회전은 자유 시점(1)에서 · 오른쪽 드래그 이동 · 휠 확대" : "드래그 회전 · 오른쪽 드래그 이동 · 휠 확대 · 더블클릭 가운데로"}</span>
+        {display.grid && (
+          <span className="flex items-center gap-1.5 text-fg-3">
+            <span className="h-1.5 w-4 border-x border-b border-fg-4" />
+            격자 1 m · 10 cm
+          </span>
+        )}
+        <span ref={fps} title="화면 갱신 속도" className="num w-16 text-right text-fg-3" />
+      </div>
+    </div>
+  );
+}
+
+const AXES = [
+  { label: "X", dir: new Vector3(1, 0, 0), color: TOKENS.axisX, neg: false },
+  { label: "Y", dir: new Vector3(0, 1, 0), color: TOKENS.axisY, neg: false },
+  // p3에서 뒤집었으니 Unity +Z(앞)가 three에선 -Z
+  { label: "Z", dir: new Vector3(0, 0, -1), color: TOKENS.axisZ, neg: false },
+  { label: "-X", dir: new Vector3(-1, 0, 0), color: TOKENS.axisX, neg: true },
+  { label: "-Y", dir: new Vector3(0, -1, 0), color: TOKENS.axisY, neg: true },
+  { label: "-Z", dir: new Vector3(0, 0, 1), color: TOKENS.axisZ, neg: true },
+];
+
+function Toolbar({
+  view,
+  onView,
+  onReset,
+  menu,
+  setMenu,
+  display,
+  setDisplay,
+}: {
+  view: View;
+  onView: (v: View) => void;
+  onReset: () => void;
+  menu: boolean;
+  setMenu: (v: boolean) => void;
+  display: Display;
+  setDisplay: (p: Partial<Display>) => void;
+}) {
+  const opts: [keyof Display, string][] = [
+    ["grid", "바닥 격자"],
+    ["names", "액터 이름"],
+    ["fingers", "손가락"],
+    ["props", "소품"],
+  ];
+  return (
+    <div
+      onDoubleClick={(e) => e.stopPropagation()}
+      className="absolute top-3 right-3 z-20 flex items-center gap-0.5 rounded-lg border border-line-strong bg-menu/90 p-0.5 shadow-medium backdrop-blur-md"
+    >
+      {VIEWS.map((x) => (
+        <button
+          key={x.v}
+          onClick={() => onView(x.v)}
+          title={`${x.label} (${x.key})`}
+          className={cx(
+            "flex h-7 items-center gap-1.5 rounded-md px-2.5 text-sm font-medium whitespace-nowrap transition-colors duration-100",
+            view === x.v ? "bg-selected text-fg" : "text-muted hover:bg-white/5 hover:text-fg-2",
+          )}
+        >
+          {x.label}
+          <span className="num text-xs font-normal text-fg-4">{x.key}</span>
+        </button>
+      ))}
+      <span className="mx-1 h-4 w-px bg-line-strong" />
+      <div className="relative">
+        <button
+          onMouseDown={(e) => e.stopPropagation()}
+          onClick={() => setMenu(!menu)}
+          className={cx(
+            "flex h-7 items-center gap-1 rounded-md pr-2 pl-2.5 text-sm font-medium whitespace-nowrap transition-colors",
+            menu ? "bg-selected text-fg" : "text-muted hover:bg-white/5 hover:text-fg-2",
+          )}
+        >
+          표시
+          <ChevronDown size={14} className="text-fg-4" />
+        </button>
+        {menu && (
+          <Menu align="right" onClose={() => setMenu(false)}>
+            {opts.map(([k, label]) => (
+              <button
+                key={k}
+                onClick={() => setDisplay({ [k]: !display[k] })}
+                className="flex h-8 w-full items-center gap-2.5 rounded-lg px-2 text-left text-item hover:bg-menu-hi"
+              >
+                <span className="flex w-4 justify-center text-item">{display[k] && <Check size={15} />}</span>
+                {label}
+              </button>
+            ))}
+          </Menu>
+        )}
+      </div>
+      <IconButton label="시점 초기화 (F)" onClick={onReset} className="size-7">
+        <RotateCcw size={15} />
+      </IconButton>
+    </div>
+  );
+}
+
+// 자유 시점은 원근, 정면/측면/위는 직교 카메라
+function Director({ rig, view }: { rig: Rig; view: View }) {
+  const gl = useThree((s) => s.gl);
+  const size = useThree((s) => s.size);
+  const set = useThree((s) => s.set);
+
+  // 아래 view effect보다 먼저 있어야 함
+  useLayoutEffect(() => {
+    const c = new OrbitControls(rig.persp, gl.domElement);
+    c.enableDamping = true;
+    c.dampingFactor = 0.14;
+    c.rotateSpeed = 0.7;
+    c.minDistance = 0.6;
+    c.maxDistance = 40;
+    c.minZoom = 8;
+    c.maxZoom = 3000;
+    c.target.copy(rig.target);
+    c.addEventListener("start", () => (rig.goal = null));
+    rig.controls = c;
+    return () => {
+      rig.target.copy(c.target);
+      c.dispose();
+      rig.controls = null;
+    };
+  }, [gl, rig]);
+
+  useLayoutEffect(() => {
+    rig.persp.aspect = size.width / Math.max(1, size.height);
+    rig.persp.updateProjectionMatrix();
+    Object.assign(rig.ortho, { left: -size.width / 2, right: size.width / 2, top: size.height / 2, bottom: -size.height / 2 });
+    rig.ortho.updateProjectionMatrix();
+  }, [size, rig]);
+
+  useLayoutEffect(() => {
+    const c = rig.controls!;
+    const { persp, ortho } = rig;
+    if (view !== rig.view) {
+      if (view === "free") {
+        persp.position.copy(rig.free.pos);
+        c.target.copy(rig.free.target);
+      } else {
+        if (rig.view === "free") {
+          rig.free = { pos: persp.position.clone(), target: c.target.clone() };
+          const d = persp.position.distanceTo(c.target);
+          ortho.zoom = size.height / (2 * d * Math.tan(((FOV / 2) * Math.PI) / 180));
+          ortho.updateProjectionMatrix();
+        }
+        const [theta, phi] = ORTHO[view];
+        ortho.position.copy(c.target).add(new Vector3().setFromSphericalCoords(60, phi, theta));
+      }
+      rig.view = view;
+    }
+    const free = view === "free";
+    c.object = free ? persp : ortho;
+    c.enableRotate = free;
+    c.minPolarAngle = free ? 0.05 : 0;
+    c.maxPolarAngle = free ? 1.75 : Math.PI;
+    c.update();
+    set({ camera: free ? persp : ortho });
+  }, [view, rig, set]);
+
+  useFrame((_, dt) => {
+    const c = rig.controls;
+    if (!c) return;
+    const g = rig.goal;
+    if (g && rig.view === "free") {
+      const cam = rig.persp;
+      const s = new Spherical().setFromVector3(cam.position.clone().sub(c.target));
+      const k = 1 - Math.exp(-Math.min(dt, 0.1) * 12);
+      const dTheta = Math.atan2(Math.sin(g.theta - s.theta), Math.cos(g.theta - s.theta));
+      const dPhi = g.phi - s.phi;
+      const dR = g.radius - s.radius;
+      s.theta += dTheta * k;
+      s.phi += dPhi * k;
+      s.radius += dR * k;
+      c.target.lerp(g.target, k);
+      if (Math.abs(dTheta) < 1e-3 && Math.abs(dPhi) < 1e-3 && Math.abs(dR) < 1e-3 && c.target.distanceTo(g.target) < 1e-3) {
+        s.set(g.radius, g.phi, g.theta);
+        c.target.copy(g.target);
+        rig.goal = null;
+      }
+      cam.position.copy(c.target).add(new Vector3().setFromSpherical(s));
+    }
+    c.update();
+  });
+  return null;
+}
+
+// 방향 기즈모, fps 표시. 매 프레임 DOM에 직접 쓴다
+function Meters({ gizmo, fps }: { gizmo: RefObject<SVGSVGElement | null>; fps: RefObject<HTMLSpanElement | null> }) {
+  const tmp = useMemo(() => ({ q: new Quaternion(), v: new Vector3(), frames: 0, since: 0 }), []);
+  useFrame(({ camera, clock }) => {
+    const svg = gizmo.current;
+    if (svg) {
+      tmp.q.copy(camera.quaternion).invert();
+      const order: { g: SVGGElement; z: number }[] = [];
+      for (const a of AXES) {
+        const g = svg.querySelector<SVGGElement>(`[data-axis="${a.label}"]`);
+        if (!g) continue;
+        tmp.v.copy(a.dir).applyQuaternion(tmp.q);
+        const x = 36 + tmp.v.x * 24;
+        const y = 36 - tmp.v.y * 24;
+        const [line, dot, text] = g.children as unknown as [SVGLineElement, SVGCircleElement, SVGTextElement | undefined];
+        line.setAttribute("x2", x.toFixed(1));
+        line.setAttribute("y2", y.toFixed(1));
+        dot.setAttribute("cx", x.toFixed(1));
+        dot.setAttribute("cy", y.toFixed(1));
+        text?.setAttribute("x", x.toFixed(1));
+        text?.setAttribute("y", y.toFixed(1));
+        order.push({ g, z: tmp.v.z });
+      }
+      // 가까운 축이 위로
+      order.sort((a, b) => a.z - b.z).forEach(({ g }) => svg.appendChild(g));
+    }
+    tmp.frames++;
+    const t = clock.elapsedTime;
+    if (t - tmp.since >= 0.5) {
+      if (fps.current) fps.current.textContent = `렌더 ${Math.round(tmp.frames / (t - tmp.since))} fps`;
+      tmp.frames = 0;
+      tmp.since = t;
+    }
+  });
+  return null;
+}
+
+// 자유/위 시점은 바닥 격자, 정면/측면은 DCC 툴처럼 액터 뒤에 세운 격자
+function Grid({ rig, view }: { rig: Rig; view: View }) {
+  const mesh = useRef<Mesh>(null);
+  const mat = useMemo(() => gridMaterial(), []);
+  const geo = useMemo(() => new PlaneGeometry(1, 1), []);
+  useEffect(
+    () => () => {
+      mat.dispose();
+      geo.dispose();
+    },
+    [mat, geo],
+  );
+  useFrame(({ size }) => {
+    const m = mesh.current;
+    const c = rig.controls;
+    if (!m || !c) return;
+    const t = c.target;
+    const mode = view === "front" ? 1 : view === "side" ? 2 : 0;
+    if (mode === 0) {
+      m.position.set(t.x, 0, t.z);
+      m.rotation.set(-Math.PI / 2, 0, 0);
+    } else if (mode === 1) {
+      m.position.set(t.x, t.y, t.z - 40);
+      m.rotation.set(0, 0, 0);
+    } else {
+      m.position.set(t.x + 40, t.y, t.z);
+      m.rotation.set(0, -Math.PI / 2, 0);
+    }
+    const extent = view === "free" ? Math.max(12, rig.persp.position.distanceTo(t) * 5) : (Math.max(size.width, size.height) / rig.ortho.zoom) * 1.1;
+    m.scale.setScalar(extent * 2.2);
+    mat.uniforms.uMode.value = mode;
+    mat.uniforms.uFade.value = extent;
+    mat.uniforms.uCenter.value.set(mode === 2 ? t.z : t.x, mode === 0 ? t.z : t.y);
+  });
+  return <mesh ref={mesh} geometry={geo} material={mat} renderOrder={-1} />;
+}
+
+const JOINTS = jointMaterial(6);
+const HEAD_LIFT = 0.08;
+const HEAD_R = 0.1;
+const CIRCLE: Vec3[] = Array.from({ length: 41 }, (_, i) => {
+  const t = (i / 40) * Math.PI * 2;
+  return [Math.cos(t) * HEAD_R, Math.sin(t) * HEAD_R, 0];
+});
+
+function Joints({ points }: { points: Vec3[] }) {
+  const gl = useThree((s) => s.gl);
+  const geo = useMemo(() => new BufferGeometry(), []);
+  useEffect(() => () => geo.dispose(), [geo]);
+  useLayoutEffect(() => {
+    geo.setAttribute("position", new BufferAttribute(new Float32Array(points.flat()), 3));
+    geo.computeBoundingSphere();
+    JOINTS.uniforms.uSize.value = 6 * gl.getPixelRatio();
+  }, [points, geo, gl]);
+  return <points geometry={geo} material={JOINTS} renderOrder={3} />;
+}
+
+function ActorRig({ actor, color, names, fingers }: { actor: ActorTelemetry; color: string; names: boolean; fingers: boolean }) {
+  const sk = actor.skeleton!;
+  const body = sk.segments.filter((s) => !s.finger).flatMap((s) => [p3(s.from), p3(s.to)]);
+  const hand = fingers ? sk.segments.filter((s) => s.finger).flatMap((s) => [p3(s.from), p3(s.to)]) : [];
+  const head = sk.head ? p3(sk.head) : null;
+  const hips = sk.hips ? p3(sk.hips) : null;
+  const top = head ? head[1] + HEAD_LIFT + HEAD_R : hips ? hips[1] + 0.6 : null;
+  return (
+    <group>
+      {body.length > 0 && <Line points={body} segments color={color} lineWidth={2.25} renderOrder={2} />}
+      {hand.length > 0 && <Line points={hand} segments color={color} lineWidth={1.25} renderOrder={2} />}
+      <Joints points={sk.joints.map(p3)} />
+      {head && (
+        <Billboard position={[head[0], head[1] + HEAD_LIFT, head[2]]}>
+          <Line points={CIRCLE} color={color} lineWidth={2} renderOrder={2} />
+        </Billboard>
+      )}
+      {hips && (
+        <Line
+          points={[
+            [hips[0] - 0.07, 0.002, hips[2]],
+            [hips[0] + 0.07, 0.002, hips[2]],
+            [hips[0], 0.002, hips[2] - 0.07],
+            [hips[0], 0.002, hips[2] + 0.07],
+          ]}
+          segments
+          color={color}
+          lineWidth={1.25}
+          transparent
+          opacity={0.6}
+        />
+      )}
+      {names && top != null && (head ?? hips) && (
+        <Html position={[(head ?? hips)![0], top + 0.12, (head ?? hips)![2]]} center zIndexRange={[10, 0]} pointerEvents="none">
+          <div className="flex items-center gap-1.5 rounded-md border border-line-strong bg-menu/85 px-1.5 py-px text-xs font-medium whitespace-nowrap text-fg">
+            <span className="size-1.5 rounded-full" style={{ background: color }} />
+            {actor.name}
+          </div>
+        </Html>
+      )}
+    </group>
+  );
+}
+
+const DIAMOND: Vec3[] = [
+  [0, 0.04, 0],
+  [0.04, 0, 0],
+  [0, -0.04, 0],
+  [-0.04, 0, 0],
+  [0, 0.04, 0],
+];
+
+function Props({ props }: { props: Telemetry["props"] }) {
+  return (
+    <>
+      {props
+        .filter((p) => p.tracked)
+        .map((p) => (
+          <group key={p.name} position={p3(p.pos)}>
+            <Billboard>
+              <Line points={DIAMOND} color={TOKENS.fg3} lineWidth={1.5} />
+            </Billboard>
+            <Html position={[0.06, 0.06, 0]} zIndexRange={[10, 0]} pointerEvents="none">
+              <div className="text-xs whitespace-nowrap text-fg-3">{p.name}</div>
+            </Html>
+          </group>
+        ))}
+    </>
+  );
+}

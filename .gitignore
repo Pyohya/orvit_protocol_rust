@@ -1,0 +1,19 @@
+/target
+/dist
+*.orv.raw
+*.orv.gztmp
+/sdk/**/*.dll
+# third-party app screenshots collected for design research
+/research/ui-reference/apps/
+/research/ui-reference/current/
+/research/ui-reference/after/
+/research/ui-reference/modern/
+/research/ui-reference/subculture/
+/research/ui-reference/login/
+/ui/node_modules/
+/ui/dist/
+/crates/orvit-app/gen/
+
+# local tool settings
+/.claude/
+*.tsbuildinfo
