@@ -97,7 +97,7 @@ cargo build --release
 
 `ui/`를 먼저 빌드해야 `orvit.exe`에 화면이 들어갑니다. 화면만 수정할 때는 `npm --prefix ui run dev`로 띄우고 `http://localhost:5173/?demo`로 들어가면 목업 데이터로 볼 수 있습니다.
 
-테스트는 `cargo test --workspace`, 배포용 zip은 `scripts\package.ps1`로 만듭니다.
+테스트는 `cargo test --workspace`로 돌립니다. 배포용 MSI 설치 파일은 `scripts\package.ps1`로 만들고, `dist\OrvitProtocol-<버전>-x64.msi`로 나옵니다.
 
 ## TODO
 

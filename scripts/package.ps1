@@ -1,60 +1,29 @@
-# Builds a release and assembles dist\OrvitProtocol\ (and a .zip of it).
+﻿# 배포용 MSI 설치 파일을 만든다. dist\OrvitProtocol-<버전>-x64.msi
 #
-#   .\scripts\package.ps1             # installed layout (data in %APPDATA%)
-#   .\scripts\package.ps1 -Portable   # data folder next to orvit.exe
+#   .\scripts\package.ps1
 #
-# Personal finger models are left out unless -IncludeAllModels is given.
-
-param(
-    [switch]$Portable,
-    [switch]$IncludeAllModels
-)
+# 처음 실행할 때 Tauri가 WiX 도구를 %LOCALAPPDATA%\tauri에 받아 둔다.
+# ChingMu, Vicon DLL은 sdk 폴더에 있어야 설치 파일에 들어간다(sdk\README.md).
 
 $ErrorActionPreference = "Stop"
 $root = Split-Path -Parent $PSScriptRoot
 Set-Location $root
 
-# The UI is embedded into orvit.exe at compile time, so build it first.
-npm --prefix ui ci
-if ($LASTEXITCODE -ne 0) { throw "npm ci failed" }
-npm --prefix ui run build
+# 화면은 컴파일할 때 orvit.exe에 들어가므로 먼저 빌드.
+# Windows PowerShell은 stderr에 찍힌 경고도 오류로 보므로 cmd로 돌린다
+cmd /c "npm --prefix ui run build 2>&1"
 if ($LASTEXITCODE -ne 0) { throw "UI build failed" }
 
-cargo build --release -p orvit-app
-if ($LASTEXITCODE -ne 0) { throw "cargo build failed" }
+Push-Location crates\orvit-app
+cmd /c "..\..\ui\node_modules\.bin\tauri.cmd build --bundles msi 2>&1"
+$code = $LASTEXITCODE
+Pop-Location
+if ($code -ne 0) { throw "tauri build failed" }
 
-$dist = Join-Path $root "dist\OrvitProtocol"
-if (Test-Path $dist) { Remove-Item -Recurse -Force $dist }
-New-Item -ItemType Directory -Force (Join-Path $dist "models") | Out-Null
-
-Copy-Item "target\release\orvit.exe" $dist
-Copy-Item "README.md" $dist
-
-$personal = @("chan-Studio.json", "cho-Studio.json", "dding-Studio.json", "kyma-Studio.json", "som-Studio.json")
-Get-ChildItem "models\*.json" | ForEach-Object {
-    if ($IncludeAllModels -or -not ($personal -contains $_.Name)) {
-        Copy-Item $_.FullName (Join-Path $dist "models")
-    }
-}
-
-# Vendor DLLs are not redistributed with the source; drop them in if present.
-foreach ($dll in @("sdk\chingmu\CMVrpn.dll")) {
-    if (Test-Path $dll) {
-        New-Item -ItemType Directory -Force (Join-Path $dist (Split-Path $dll)) | Out-Null
-        Copy-Item $dll (Join-Path $dist $dll)
-    }
-}
-if (Test-Path "sdk\vicon") {
-    Copy-Item -Recurse "sdk\vicon" (Join-Path $dist "sdk\vicon")
-}
-
-if ($Portable) {
-    New-Item -ItemType Directory -Force (Join-Path $dist "data") | Out-Null
-    Set-Content -Path (Join-Path $dist "portable.txt") -Value "Settings and recordings are stored in the data folder next to orvit.exe." -Encoding utf8
-}
-
-$zip = Join-Path $root "dist\OrvitProtocol.zip"
-if (Test-Path $zip) { Remove-Item $zip }
-Compress-Archive -Path $dist -DestinationPath $zip
-Write-Host "packaged: $dist"
-Write-Host "zip:      $zip"
+$version = (Get-Content crates\orvit-app\tauri.conf.json -Raw | ConvertFrom-Json).version
+$msi = Get-ChildItem "target\release\bundle\msi\*_$($version)_x64_*.msi" | Select-Object -First 1
+New-Item -ItemType Directory -Force dist | Out-Null
+$out = Join-Path $root "dist\OrvitProtocol-$version-x64.msi"
+Copy-Item $msi.FullName $out -Force
+Write-Host "msi: $out"
+Write-Host ("sha256: " + (Get-FileHash $out -Algorithm SHA256).Hash)

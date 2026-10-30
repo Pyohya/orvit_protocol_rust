@@ -169,11 +169,14 @@ pub fn parse_release(body: &str) -> Result<Release, String> {
     let v: serde_json::Value = serde_json::from_str(body).map_err(|e| format!("릴리스 정보를 읽지 못했어요: {e}"))?;
     let s = |k: &str| v.get(k).and_then(|x| x.as_str()).map(str::to_string);
     let version = s("tag_name").or_else(|| s("version")).ok_or("릴리스 정보에 버전이 없어요")?;
+    // 설치 파일(.msi)을 먼저, 없으면 .exe, .zip
     let download_url = s("download_url").or_else(|| {
-        v.get("assets")?.as_array()?.iter().find_map(|a| {
-            let name = a.get("name")?.as_str()?.to_ascii_lowercase();
-            (name.ends_with(".zip") || name.ends_with(".exe") || name.ends_with(".msi"))
-                .then(|| a.get("browser_download_url")?.as_str().map(str::to_string))?
+        let assets = v.get("assets")?.as_array()?;
+        ["msi", "exe", "zip"].iter().find_map(|ext| {
+            assets.iter().find_map(|a| {
+                let name = a.get("name")?.as_str()?.to_ascii_lowercase();
+                name.ends_with(&format!(".{ext}")).then(|| a.get("browser_download_url")?.as_str().map(str::to_string))?
+            })
         })
     });
     Ok(Release {
@@ -230,10 +233,11 @@ mod tests {
     fn reads_github_release_and_manifest() {
         let gh = r#"{"tag_name":"v1.2.0","html_url":"https://github.com/o/r/releases/tag/v1.2.0","body":"- 고친 것",
             "published_at":"2026-11-01T00:00:00Z","assets":[{"name":"orvit.pdb","browser_download_url":"x"},
-            {"name":"OrvitProtocol-1.2.0.zip","browser_download_url":"https://example.com/o.zip"}]}"#;
+            {"name":"OrvitProtocol-1.2.0.zip","browser_download_url":"https://example.com/o.zip"},
+            {"name":"OrvitProtocol-1.2.0-x64.msi","browser_download_url":"https://example.com/o.msi"}]}"#;
         let r = parse_release(gh).unwrap();
         assert_eq!(r.version, "1.2.0");
-        assert_eq!(r.download_url.as_deref(), Some("https://example.com/o.zip"));
+        assert_eq!(r.download_url.as_deref(), Some("https://example.com/o.msi"));
         assert_eq!(r.notes, "- 고친 것");
 
         let m = parse_release(r#"{"version":"1.3.0","url":"https://orvit.app/releases","download_url":"https://orvit.app/d.zip"}"#).unwrap();
