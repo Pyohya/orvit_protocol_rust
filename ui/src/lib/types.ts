@@ -216,6 +216,8 @@ export interface Account {
   machine_name: string;
   /** 홈페이지 (비밀번호 찾기, 웹 계정 화면) */
   site: string;
+  /** 가입 확인 코드를 기다리는 이메일. 있으면 로그인 창이 코드 칸을 띄운다 */
+  verify_email: string | null;
 }
 
 export interface License {

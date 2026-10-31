@@ -19,6 +19,10 @@ struct World {
     activated: Option<String>,
     revoked: bool,
     session_valid: bool,
+    /// Neon Auth의 Verify at Sign-up이 켜진 것처럼
+    verify_required: bool,
+    verified: bool,
+    codes_sent: u32,
 }
 
 struct Fake {
@@ -70,6 +74,13 @@ impl Fake {
 
 impl Remote for Fake {
     fn sign_up(&self, _: &str, _: &str) -> Result<Session, Error> {
+        self.up()?;
+        let mut w = self.world.lock();
+        if w.verify_required && !w.verified {
+            w.codes_sent += 1;
+            return Err(Error::Rejected { code: NEEDS_VERIFICATION.into(), message: "코드를 넣어 주세요.".into() });
+        }
+        drop(w);
         self.session()
     }
 
@@ -81,6 +92,27 @@ impl Remote for Fake {
                 message: "이메일이나 비밀번호가 맞지 않아요.".into(),
             });
         }
+        {
+            let w = self.world.lock();
+            if w.verify_required && !w.verified {
+                return Err(Error::Rejected { code: "EMAIL_NOT_VERIFIED".into(), message: "메일 확인 먼저".into() });
+            }
+        }
+        self.session()
+    }
+
+    fn send_code(&self, _: &str) -> Result<(), Error> {
+        self.up()?;
+        self.world.lock().codes_sent += 1;
+        Ok(())
+    }
+
+    fn verify(&self, _: &str, code: &str) -> Result<Session, Error> {
+        self.up()?;
+        if code != "123456" {
+            return Err(Error::Rejected { code: "INVALID_OTP".into(), message: "코드가 맞지 않아요.".into() });
+        }
+        self.world.lock().verified = true;
         self.session()
     }
 
@@ -413,4 +445,33 @@ fn real_servers_end_to_end() {
     acc.deactivate().unwrap();
     acc.sign_out();
     let _ = std::fs::remove_dir_all(dir);
+}
+
+#[test]
+fn sign_up_waits_for_the_emailed_code() {
+    let r = Rig::new("verify");
+    r.world.lock().verify_required = true;
+    let s = r.acc.sign_up("a@example.com", "password-1").unwrap();
+    assert_eq!(s.verify_email.as_deref(), Some("a@example.com"));
+    assert!(s.email.is_none());
+    assert!(r.acc.verify_email("12345").unwrap_err().contains("6자리"));
+    assert!(r.acc.verify_email("000000").unwrap_err().contains("코드가 맞지"));
+    r.acc.resend_code().unwrap();
+    // 메일에서 복사하면 띄어쓰기가 섞여 온다
+    let s = r.acc.verify_email("123 456").unwrap();
+    assert_eq!(s.email.as_deref(), Some("a@example.com"));
+    assert!(s.verify_email.is_none());
+}
+
+#[test]
+fn unverified_sign_in_sends_a_new_code() {
+    let r = Rig::new("verify-login");
+    r.world.lock().verify_required = true;
+    let s = r.acc.sign_in("a@example.com", "password-1").unwrap();
+    assert_eq!(s.verify_email.as_deref(), Some("a@example.com"));
+    assert!(s.email.is_none());
+    assert_eq!(r.world.lock().codes_sent, 1);
+    // 코드 칸을 닫으면 코드를 넣을 수 없다
+    assert!(r.acc.cancel_verify().verify_email.is_none());
+    assert!(r.acc.verify_email("123456").is_err());
 }

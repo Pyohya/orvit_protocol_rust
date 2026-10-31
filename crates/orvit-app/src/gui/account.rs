@@ -36,6 +36,22 @@ pub async fn account_sign_in(app: AppHandle, email: String, password: String) ->
     blocking(&app, move |a| a.sign_in(&email, &password)).await?
 }
 
+/// 메일로 받은 가입 확인 코드
+#[tauri::command]
+pub async fn account_verify_email(app: AppHandle, code: String) -> Res<Status> {
+    blocking(&app, move |a| a.verify_email(&code)).await?
+}
+
+#[tauri::command]
+pub async fn account_resend_code(app: AppHandle) -> Res<()> {
+    blocking(&app, |a| a.resend_code()).await?
+}
+
+#[tauri::command]
+pub fn account_cancel_verify(s: State<'_, AppState>) -> Status {
+    s.account.cancel_verify()
+}
+
 #[tauri::command]
 pub fn account_sign_out(s: State<'_, AppState>) -> Status {
     s.account.sign_out()

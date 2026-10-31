@@ -98,6 +98,7 @@ export const NO_ACCOUNT: Account = {
   problem: null,
   machine_name: "",
   site: "",
+  verify_email: null,
 };
 
 const errText = (e: unknown) => (typeof e === "string" ? e : e instanceof Error ? e.message : String(e));

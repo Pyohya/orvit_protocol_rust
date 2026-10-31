@@ -22,7 +22,7 @@ use parking_lot::Mutex;
 use serde::{Deserialize, Serialize};
 
 use self::machine::Machine;
-use self::remote::{By, Error, Granted, Http, Remote, SITE_URL, Session};
+use self::remote::{By, Error, Granted, Http, NEEDS_VERIFICATION, Remote, SITE_URL, Session, VERIFIED_SIGN_IN};
 use self::vault::{CredentialStore, Vault};
 use crate::paths::AppPaths;
 
@@ -84,6 +84,8 @@ pub struct Status {
     pub machine_name: String,
     /// 홈페이지 (비밀번호 찾기, 웹 계정 화면)
     pub site: String,
+    /// 가입 확인 코드를 기다리는 이메일. 있으면 로그인 창이 코드 칸을 띄운다
+    pub verify_email: Option<String>,
 }
 
 pub struct Accounts {
@@ -96,6 +98,8 @@ pub struct Accounts {
     jwt: Mutex<Option<(String, u64)>>,
     last_try: AtomicU64,
     clock: Box<dyn Fn() -> u64 + Send + Sync>,
+    /// 가입 확인 코드를 기다리는 이메일. 앱을 끄면 잊는다
+    pending: Mutex<Option<String>>,
 }
 
 fn unix_now() -> u64 {
@@ -145,6 +149,7 @@ impl Accounts {
             jwt: Mutex::new(None),
             last_try: AtomicU64::new(0),
             clock,
+            pending: Mutex::new(None),
         }
     }
 
@@ -208,6 +213,7 @@ impl Accounts {
             problem: a.problem.clone().or_else(|| a.lease.as_ref().and(lease.err())),
             machine_name: self.machine.name.clone(),
             site: SITE_URL.to_string(),
+            verify_email: self.pending.lock().clone(),
         }
     }
 
@@ -234,9 +240,18 @@ impl Accounts {
         if password.chars().count() < 8 {
             return Err("비밀번호는 8자 이상이어야 해요.".into());
         }
-        let s = self.remote.sign_up(email, password).map_err(|e| e.message())?;
-        tracing::info!("{email}(으)로 가입했어요");
-        self.start(s, email)
+        match self.remote.sign_up(email, password) {
+            Ok(s) => {
+                tracing::info!("{email}(으)로 가입했어요");
+                self.start(s, email)
+            }
+            // 가입 확인을 켜 두면 계정은 만들어지고 Neon Auth가 코드를 메일로 보낸다
+            Err(Error::Rejected { code, .. }) if code == NEEDS_VERIFICATION => {
+                tracing::info!("{email}(으)로 가입했어요. 메일 확인을 기다려요");
+                Ok(self.wait_for_code(email))
+            }
+            Err(e) => Err(e.message()),
+        }
     }
 
     pub fn sign_in(&self, email: &str, password: &str) -> Result<Status, String> {
@@ -244,8 +259,59 @@ impl Accounts {
         if email.is_empty() || password.is_empty() {
             return Err("이메일과 비밀번호를 입력해 주세요.".into());
         }
-        let s = self.remote.sign_in(email, password).map_err(|e| e.message())?;
-        self.start(s, email)
+        match self.remote.sign_in(email, password) {
+            Ok(s) => self.start(s, email),
+            // 가입 확인을 안 끝낸 계정: 새 코드를 보내고 코드 칸으로
+            Err(Error::Rejected { code, .. }) if code == "EMAIL_NOT_VERIFIED" => {
+                if let Err(e) = self.remote.send_code(email) {
+                    tracing::warn!("가입 확인 코드를 보내지 못했어요: {}", e.message());
+                }
+                Ok(self.wait_for_code(email))
+            }
+            Err(e) => Err(e.message()),
+        }
+    }
+
+    fn wait_for_code(&self, email: &str) -> Status {
+        *self.pending.lock() = Some(email.to_string());
+        let mut a = self.state.lock();
+        a.last_email = Some(email.to_string());
+        self.save(&a);
+        drop(a);
+        self.status()
+    }
+
+    /// 메일로 받은 6자리 코드로 가입을 마치고 로그인한다
+    pub fn verify_email(&self, code: &str) -> Result<Status, String> {
+        let email = self.pending.lock().clone().ok_or("가입이나 로그인부터 다시 해 주세요.")?;
+        let code: String = code.chars().filter(|c| c.is_ascii_digit()).collect();
+        if code.len() != 6 {
+            return Err("메일로 받은 6자리 숫자를 넣어 주세요.".into());
+        }
+        match self.remote.verify(&email, &code) {
+            Ok(s) => {
+                *self.pending.lock() = None;
+                tracing::info!("{email} 가입 확인을 마쳤어요");
+                self.start(s, &email)
+            }
+            Err(Error::Rejected { code, message }) if code == VERIFIED_SIGN_IN => {
+                *self.pending.lock() = None;
+                Err(message)
+            }
+            Err(e) => Err(e.message()),
+        }
+    }
+
+    /// 가입 확인 코드를 다시 보낸다
+    pub fn resend_code(&self) -> Result<(), String> {
+        let email = self.pending.lock().clone().ok_or("가입이나 로그인부터 다시 해 주세요.")?;
+        self.remote.send_code(&email).map_err(|e| e.message())
+    }
+
+    /// 코드 칸을 닫고 로그인 화면으로
+    pub fn cancel_verify(&self) -> Status {
+        *self.pending.lock() = None;
+        self.status()
     }
 
     fn start(&self, mut s: Session, email: &str) -> Result<Status, String> {

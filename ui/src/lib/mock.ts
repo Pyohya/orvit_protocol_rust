@@ -48,6 +48,7 @@ let scene: Scene = {
 const SIGNED_OUT: Account = {
   email: null, last_email: null, signed_in_at: 0, licensed: false, license: null, activation_id: null,
   valid_until: null, checked_at: 0, offline: null, problem: null, machine_name: "STREAM-PC", site: "http://localhost:4321",
+  verify_email: null,
 };
 let account: Account = { ...SIGNED_OUT };
 // 이 계정의 라이선스. 키를 넣으면 생기고, 다른 PC 하나가 이미 쓰고 있다
@@ -285,7 +286,20 @@ export const mock = {
       case "local_ips": return ["192.168.0.12"];
       case "list_models": return ["RAYNOS-chan-1.0.4-Studio.json"];
       case "account_get": return clone(account);
-      case "account_sign_up":
+      // 가입은 서버처럼 메일 확인 코드를 기다린다. 아무 6자리나 넣으면 된다
+      case "account_sign_up": {
+        const email = (a.email as string) || "dev@orvit.local";
+        account = { ...SIGNED_OUT, last_email: email, verify_email: email };
+        return clone(account);
+      }
+      case "account_verify_email": {
+        if (String(a.code).replace(/\D/g, "").length !== 6) throw "메일로 받은 6자리 숫자를 넣어 주세요.";
+        const email = account.verify_email ?? "dev@orvit.local";
+        account = { ...SIGNED_OUT, email, last_email: email, signed_in_at: now() };
+        return mockLicense?.activations.some((x) => x.this_machine) ? activateHere() : clone(account);
+      }
+      case "account_resend_code": return null;
+      case "account_cancel_verify": account = { ...account, verify_email: null }; return clone(account);
       case "account_sign_in": {
         const email = (a.email as string) || "dev@orvit.local";
         account = { ...SIGNED_OUT, email, last_email: email, signed_in_at: now() };

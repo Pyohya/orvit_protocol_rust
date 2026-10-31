@@ -57,6 +57,10 @@ export const api = {
   account: () => call<Account>("account_get"),
   signUp: (email: string, password: string) => call<Account>("account_sign_up", { email, password }),
   signIn: (email: string, password: string) => call<Account>("account_sign_in", { email, password }),
+  /// 메일로 받은 가입 확인 코드
+  verifyEmail: (code: string) => call<Account>("account_verify_email", { code }),
+  resendCode: () => call<void>("account_resend_code"),
+  cancelVerify: () => call<Account>("account_cancel_verify"),
   signOut: () => call<Account>("account_sign_out"),
   licenses: () => call<License[]>("account_licenses"),
   activate: (key: string) => call<Account>("account_activate", { key }),

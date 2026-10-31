@@ -24,6 +24,11 @@ const AUTH_ORIGIN: &str = if cfg!(debug_assertions) { "http://localhost" } else 
 const TIMEOUT: Duration = Duration::from_secs(15);
 const VERSION: &str = env!("CARGO_PKG_VERSION");
 
+/// 가입이나 로그인이 메일 인증을 기다린다 (Neon Auth의 Verify at Sign-up이 켜져 있을 때)
+pub const NEEDS_VERIFICATION: &str = "needs_verification";
+/// 메일 인증은 됐지만 서버가 바로 로그인시켜 주지 않았다
+pub const VERIFIED_SIGN_IN: &str = "verified_sign_in";
+
 #[derive(Debug, Clone, PartialEq)]
 pub enum Error {
     /// 서버에 닿지 않았다 (네트워크, 5xx). 받아 둔 임대는 그대로 둔다
@@ -87,6 +92,10 @@ pub enum By<'a> {
 pub trait Remote: Send + Sync {
     fn sign_up(&self, email: &str, password: &str) -> Result<Session, Error>;
     fn sign_in(&self, email: &str, password: &str) -> Result<Session, Error>;
+    /// 가입 확인 코드(6자리)를 메일로 다시 보낸다
+    fn send_code(&self, email: &str) -> Result<(), Error>;
+    /// 메일로 받은 코드로 가입을 마치고 로그인한다
+    fn verify(&self, email: &str, code: &str) -> Result<Session, Error>;
     /// 서버 쪽 세션도 끝낸다. 실패해도 상관없다
     fn sign_out(&self, cookie: &str);
     /// 세션 쿠키로 15분짜리 JWT를 받는다
@@ -131,9 +140,9 @@ impl Http {
         let v: Value =
             serde_json::from_str(&res.body).map_err(|_| Error::Offline("로그인 서버 응답을 읽지 못했어요".into()))?;
         let cookie = session_cookie(&res).ok_or_else(|| Error::Rejected {
-            code: "no_session".into(),
-            // 가입 확인 메일을 켜 두면 세션 없이 돌아온다
-            message: "가입 확인 메일을 보냈어요. 메일의 안내를 마친 뒤 로그인해 주세요.".into(),
+            // 가입 확인을 켜 두면 세션 없이 돌아오고 Neon Auth가 코드를 메일로 보낸다
+            code: NEEDS_VERIFICATION.into(),
+            message: "메일로 보낸 6자리 코드를 넣어 주세요.".into(),
         })?;
         let user = &v["user"];
         Ok(Session {
@@ -199,6 +208,9 @@ fn auth_error(res: &net::Response) -> Error {
         (_, "PASSWORD_TOO_LONG") => "비밀번호가 너무 길어요.",
         (_, "INVALID_EMAIL") => "이메일 형식이 맞지 않아요.",
         (_, "EMAIL_NOT_VERIFIED") => "메일함에서 가입 확인을 먼저 해 주세요.",
+        (_, "INVALID_OTP") => "코드가 맞지 않아요. 메일의 6자리 코드를 다시 확인해 주세요.",
+        (_, "OTP_EXPIRED") => "코드가 만료됐어요. 새 코드를 받아 주세요.",
+        (_, "TOO_MANY_ATTEMPTS") => "코드를 너무 많이 틀렸어요. 새 코드를 받아 주세요.",
         (_, "BANNED_USER") => "이용이 정지된 계정이에요.",
         (_, "INVALID_ORIGIN" | "MISSING_OR_NULL_ORIGIN") => {
             "로그인 서버가 이 앱을 허용하지 않아요. (Neon Auth 허용 도메인 설정)"
@@ -225,6 +237,27 @@ impl Remote for Http {
     fn sign_in(&self, email: &str, password: &str) -> Result<Session, Error> {
         let res =
             self.auth_call("sign-in/email", json!({ "email": email, "password": password, "rememberMe": true }), None)?;
+        self.session(res)
+    }
+
+    fn send_code(&self, email: &str) -> Result<(), Error> {
+        let res =
+            self.auth_call("email-otp/send-verification-otp", json!({ "email": email, "type": "email-verification" }), None)?;
+        if res.status != 200 {
+            return Err(auth_error(&res));
+        }
+        Ok(())
+    }
+
+    fn verify(&self, email: &str, code: &str) -> Result<Session, Error> {
+        let res = self.auth_call("email-otp/verify-email", json!({ "email": email, "otp": code }), None)?;
+        if res.status == 200 && session_cookie(&res).is_none() {
+            // 인증 뒤 자동 로그인을 꺼 두었으면 세션 없이 돌아온다
+            return Err(Error::Rejected {
+                code: VERIFIED_SIGN_IN.into(),
+                message: "메일을 확인했어요. 로그인해 주세요.".into(),
+            });
+        }
         self.session(res)
     }
 
