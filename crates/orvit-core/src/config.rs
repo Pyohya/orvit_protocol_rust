@@ -488,20 +488,28 @@ impl Default for ApiSettings {
     }
 }
 
-/// 릴리스 확인 주소. GitHub 릴리스 API 응답이나 {version, url, download_url} JSON
-pub const DEFAULT_UPDATE_FEED: &str = "https://api.github.com/repos/Pyohya/orvit_protocol_rust/releases/latest";
+/// 1.0.2까지 기본값이던 GitHub 릴리스 API. 저장소가 비공개라 404만 돌아와서 읽을 때 빈 값으로 바꾼다
+const OLD_UPDATE_FEED: &str = "https://api.github.com/repos/Pyohya/orvit_protocol_rust/releases/latest";
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct UpdateSettings {
     pub auto_check: bool,
+    /// 릴리스 확인 주소. 비워 두면 홈페이지의 /latest.json.
+    /// GitHub 릴리스 API 응답이나 {version, url, download_url} JSON을 읽는다
+    #[serde(deserialize_with = "feed_url")]
     pub feed_url: String,
 }
 
 impl Default for UpdateSettings {
     fn default() -> Self {
-        Self { auto_check: true, feed_url: DEFAULT_UPDATE_FEED.into() }
+        Self { auto_check: true, feed_url: String::new() }
     }
+}
+
+fn feed_url<'de, D: serde::Deserializer<'de>>(d: D) -> Result<String, D::Error> {
+    let s = String::deserialize(d)?;
+    Ok(if s.trim() == OLD_UPDATE_FEED { String::new() } else { s })
 }
 
 // ---------------------------------------------------------------------------------------
@@ -781,6 +789,14 @@ mod tests {
         let a: Actor = serde_json::from_str(r#"{"id":3,"body":{"backend":"chingmu","id":1}}"#).unwrap();
         assert_eq!(a.outputs[0].port, 39539);
         assert_eq!(a.body.unwrap().backend, Backend::ChingMu);
+    }
+
+    #[test]
+    fn old_update_feed_becomes_default() {
+        let s: Settings = serde_json::from_str(&format!(r#"{{"update":{{"auto_check":false,"feed_url":"{OLD_UPDATE_FEED}"}}}}"#)).unwrap();
+        assert_eq!(s.update, UpdateSettings { auto_check: false, feed_url: String::new() });
+        let s: Settings = serde_json::from_str(r#"{"update":{"feed_url":"https://example.com/feed.json"}}"#).unwrap();
+        assert_eq!(s.update.feed_url, "https://example.com/feed.json");
     }
 
     #[test]

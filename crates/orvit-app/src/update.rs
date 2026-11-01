@@ -10,6 +10,8 @@ use orvit_core::config::{self, UpdateSettings};
 use parking_lot::Mutex;
 use serde::{Deserialize, Serialize};
 
+use crate::account::SITE_URL;
+
 pub const CURRENT: &str = env!("CARGO_PKG_VERSION");
 const INTERVAL: Duration = Duration::from_secs(6 * 3600);
 const FILE: &str = "update.json";
@@ -24,6 +26,15 @@ pub struct Release {
     pub published_at: Option<String>,
     /// Windows용 zip이나 exe가 있으면 그 주소
     pub download_url: Option<String>,
+}
+
+impl Release {
+    /// 매니페스트의 "/download" 같은 경로를 매니페스트를 받은 호스트에 붙인다
+    fn resolve(mut self, feed: &str) -> Self {
+        self.url = absolute(feed, &self.url);
+        self.download_url = self.download_url.map(|u| absolute(feed, &u));
+        self
+    }
 }
 
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
@@ -87,7 +98,7 @@ impl Updater {
         if self.checking.swap(true, Ordering::Relaxed) {
             return self.status();
         }
-        let feed = self.settings().feed_url;
+        let feed = feed_url(&self.settings().feed_url);
         let result = fetch(&feed);
         {
             let mut c = self.cache.lock();
@@ -150,14 +161,18 @@ pub fn cli_notice(data: &Path) -> Option<String> {
     Some(format!("새 버전이 있어요: {CURRENT} -> {}  {}", r.version, r.download_url.as_deref().unwrap_or(&r.url)))
 }
 
-fn fetch(feed: &str) -> Result<Release, String> {
-    let feed = feed.trim();
-    if feed.is_empty() {
-        return Err("업데이트 주소가 비어 있어요".into());
+/// 설정의 업데이트 주소. 비어 있으면 홈페이지가 releases.ts로 만드는 /latest.json
+fn feed_url(saved: &str) -> String {
+    match saved.trim() {
+        "" => format!("{SITE_URL}/latest.json"),
+        s => s.to_string(),
     }
-    let res = crate::net::get(feed, &[("Accept", "application/vnd.github+json")], Duration::from_secs(10))?;
+}
+
+fn fetch(feed: &str) -> Result<Release, String> {
+    let res = crate::net::get(feed, &[("Accept", "application/vnd.github+json, application/json")], Duration::from_secs(10))?;
     match res.status {
-        200 => parse_release(&res.body),
+        200 => parse_release(&res.body).map(|r| r.resolve(feed)),
         404 => Err("릴리스를 찾지 못했어요 (404)".into()),
         403 | 429 => Err(format!("잠시 뒤에 다시 확인해 주세요 ({})", res.status)),
         s => Err(format!("업데이트 서버가 {s}을(를) 돌려줬어요")),
@@ -186,6 +201,16 @@ pub fn parse_release(body: &str) -> Result<Release, String> {
         published_at: s("published_at"),
         download_url,
     })
+}
+
+/// "/download" 같은 경로를 base 주소의 호스트에 붙인다. 완전한 주소는 그대로
+fn absolute(base: &str, href: &str) -> String {
+    if !href.starts_with('/') || href.starts_with("//") {
+        return href.to_string();
+    }
+    let Some(i) = base.find("://") else { return href.to_string() };
+    let host_end = base[i + 3..].find(['/', '?', '#']).map_or(base.len(), |j| i + 3 + j);
+    format!("{}{href}", &base[..host_end])
 }
 
 /// a가 b보다 새 버전이면 true. 1.2.3과 1.2.3-beta 같은 형식만 본다.
@@ -244,5 +269,28 @@ mod tests {
         assert_eq!(m.version, "1.3.0");
         assert_eq!(m.url, "https://orvit.app/releases");
         assert!(parse_release(r#"{"name":"no version"}"#).is_err());
+    }
+
+    #[test]
+    fn site_manifest_offers_newer_version() {
+        // 홈페이지 /latest.json이 내는 모양 그대로
+        let body = r#"{"version":"1.0.2","url":"/download#releases","download_url":"/download/OrvitProtocol-1.0.2-x64.msi",
+            "notes":"가입하면 메일로 받은 6자리 코드로 이메일을 확인해요.\n빈 화면에 새 그림을 넣었어요.","published_at":"2026-11-01"}"#;
+        let r = parse_release(body).unwrap().resolve("https://orvit-protocol-web.vercel.app/latest.json");
+        assert_eq!(r.url, "https://orvit-protocol-web.vercel.app/download#releases");
+        assert_eq!(r.download_url.as_deref(), Some("https://orvit-protocol-web.vercel.app/download/OrvitProtocol-1.0.2-x64.msi"));
+        assert_eq!(r.published_at.as_deref(), Some("2026-11-01"));
+        assert!(newer(&r.version, "1.0.1"));
+        assert!(!newer(&r.version, "1.0.2"));
+    }
+
+    #[test]
+    fn empty_feed_reads_the_site() {
+        assert_eq!(feed_url(" "), format!("{SITE_URL}/latest.json"));
+        assert_eq!(feed_url("https://example.com/feed.json"), "https://example.com/feed.json");
+        assert_eq!(absolute("http://localhost:4321", "/download"), "http://localhost:4321/download");
+        // GitHub 응답처럼 완전한 주소는 그대로
+        assert_eq!(absolute("https://api.github.com/repos/o/r/releases/latest", "https://github.com/o/r"), "https://github.com/o/r");
+        assert_eq!(absolute("https://a.com/latest.json", ""), "");
     }
 }

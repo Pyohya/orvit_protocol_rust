@@ -31,6 +31,6 @@
   },
   "update": {
     "auto_check": true,
-    "feed_url": "https://api.github.com/repos/Pyohya/orvit_protocol_rust/releases/latest"
+    "feed_url": ""
   }
 }

@@ -30,7 +30,7 @@ const settings: Settings = {
   vrchat: { enabled: false, host: "127.0.0.1", port: 9000, actor: null },
   recording: { dir: "", fps: 60 },
   api: { enabled: true, port: 9989 },
-  update: { auto_check: true, feed_url: "https://api.github.com/repos/Pyohya/orvit_protocol_rust/releases/latest" },
+  update: { auto_check: true, feed_url: "" },
 };
 
 let scene: Scene = {

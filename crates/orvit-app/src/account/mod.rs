@@ -22,11 +22,11 @@ use parking_lot::Mutex;
 use serde::{Deserialize, Serialize};
 
 use self::machine::Machine;
-use self::remote::{By, Error, Granted, Http, NEEDS_VERIFICATION, Remote, SITE_URL, Session, VERIFIED_SIGN_IN};
+use self::remote::{By, Error, Granted, Http, NEEDS_VERIFICATION, Remote, Session, VERIFIED_SIGN_IN};
 use self::vault::{CredentialStore, Vault};
 use crate::paths::AppPaths;
 
-pub use self::remote::LicenseView;
+pub use self::remote::{LicenseView, SITE_URL};
 
 /// 자격 증명 관리자의 항목 이름
 const VAULT_TARGET: &str = "Orvit Protocol/session";
