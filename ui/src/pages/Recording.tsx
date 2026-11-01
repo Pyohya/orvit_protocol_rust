@@ -27,7 +27,7 @@ import { useSlate } from "../lib/slate";
 import { duration, shortPath, timecode } from "../lib/format";
 import type { Fx, PlayerStatus, StepMode, Take } from "../lib/types";
 import { Button, Checkbox, cx, Empty, Field, IconButton, Input, Kbd, Section, Segmented, Switch } from "../components/ui";
-import { MascotPeek } from "../components/chrome";
+import { TakeArt } from "../components/art";
 import { actorColor, Popover, PopItem, Range } from "./actors-parts";
 import { CurveView, TimelineHead, useCurves } from "./recording-curves";
 import { AnimDialog, ExportButton, ExportItems } from "./recording-export";
@@ -295,11 +295,7 @@ function TakeTable({ takes }: { takes: Take[] | null }) {
   if (takes && takes.length === 0)
     return (
       <div className="flex min-w-0 flex-1 items-center justify-center pb-10">
-        <Empty title="아직 녹화한 테이크가 없어요 (・ω・)" art={
-            <div className="mb-3 flex w-72 justify-center border-b border-line-strong">
-              <MascotPeek side="left" size={120} />
-            </div>
-          }>
+        <Empty title="아직 녹화한 테이크가 없어요 (・ω・)" art={<TakeArt className="mb-3" />}>
           위쪽 녹화 버튼이나 <Kbd>Ctrl+R</Kbd>로 시작해 보세요. 테이크는 녹화 폴더에 저장돼요.
         </Empty>
       </div>

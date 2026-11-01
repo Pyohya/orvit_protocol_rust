@@ -6,9 +6,10 @@ import { api } from "../lib/api";
 import { errText, useApp } from "../lib/store";
 import type { Account, License } from "../lib/types";
 import { day, planLabel, seatText } from "./account";
-import { Bubble, MASCOT } from "./chrome";
+import { Bubble } from "./chrome";
 import { Button, cx, IconButton, Input } from "./ui";
 import logo from "../assets/logo-mark.png";
+import actor from "../assets/actor/peek.webp";
 
 function Backdrop({ children }: { children: React.ReactNode }) {
   return <div className="animate-fade-in fixed inset-x-0 top-11 bottom-0 z-50 flex items-center justify-center bg-black/60">{children}</div>;
@@ -230,21 +231,23 @@ export function LoginModal() {
             </form>
           )}
         </div>
-        <Peek side="left" cover={pwFocus} />
-        <Peek side="right" cover={pwFocus} />
-        <Bubble className="absolute bottom-[196px] left-[188px] w-max">{line}</Bubble>
+        <Peek cover={pwFocus}>{line}</Peek>
       </div>
     </Backdrop>
   );
 }
 
-function Peek({ side, cover }: { side: "left" | "right"; cover: boolean }) {
-  const [open, closed] = side === "left" ? [MASCOT.leftOpen, MASCOT.leftClose] : [MASCOT.rightOpen, MASCOT.rightClose];
-  const pos = side === "left" ? "left-0" : "right-0";
+// 왼쪽 단 아래에서 올라온 액터. 비밀번호를 치는 동안은 아래로 숨는다
+function Peek({ cover, children }: { cover: boolean; children: React.ReactNode }) {
   return (
-    <div className={cx("pointer-events-none absolute bottom-0 h-[210px] w-[233px]", pos)}>
-      <img src={open} alt="" className={cx("absolute bottom-0 transition-opacity duration-150", pos, cover ? "opacity-0" : "opacity-100")} />
-      <img src={closed} alt="" className={cx("absolute bottom-0 transition-opacity duration-150", pos, cover ? "opacity-100" : "opacity-0")} />
+    <div className="pointer-events-none absolute bottom-0 left-0 h-[300px] w-[330px] select-none">
+      <img
+        src={actor}
+        alt=""
+        draggable={false}
+        className={cx("absolute bottom-0 left-2 h-[210px] transition-transform duration-200 ease-out", cover && "translate-y-[150px]")}
+      />
+      <Bubble className={cx("absolute left-[136px] transition-[bottom] duration-200 ease-out", cover ? "bottom-[72px]" : "bottom-[218px]")}>{children}</Bubble>
     </div>
   );
 }

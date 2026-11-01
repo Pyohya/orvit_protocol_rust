@@ -8,7 +8,7 @@ import { api } from "../lib/api";
 import { hz, rateClass } from "../lib/format";
 import { type Actor, type Backend, BACKEND_LABEL, type BodySource, type Settings, type Telemetry } from "../lib/types";
 import { Button, cx, Field, type Health, IconButton, Input, NumberInput, Section, Select, StatusDot, Switch } from "../components/ui";
-import { MascotPeek } from "../components/chrome";
+import { ActorArt } from "../components/art";
 import { actorColor, Popover, PopItem, Range } from "./actors-parts";
 import bodyImg from "../assets/body.png";
 
@@ -223,9 +223,7 @@ export default function Actors() {
       <div className="flex min-h-0 flex-1 flex-col">
         <PageHeader title="액터" />
         <div className="flex flex-1 flex-col items-center justify-center pb-16 text-center">
-          <div className="flex w-72 justify-center border-b border-line-strong">
-            <MascotPeek side="right" size={132} />
-          </div>
+          <ActorArt />
           <div className="mt-5 text-lg font-semibold text-fg-3">아직 액터가 없어요 (・ω・)</div>
           <p className="mt-2 max-w-sm text-sm text-desc">
             액터는 수신 앱 하나(포트)로 나가는 캐릭터 한 명이에요. 추가한 다음 바디, 얼굴, 글러브를 연결해 주세요.

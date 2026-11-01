@@ -7,7 +7,7 @@ import { useApp } from "../lib/store";
 import { BACKEND_LABEL, type Backend, type Settings, type Telemetry } from "../lib/types";
 import { hz, rateClass } from "../lib/format";
 import { Button, Card, cx, Field, type Health, IconButton, NumberInput, Segmented, Select, StatusDot, Switch } from "../components/ui";
-import { MascotPeek } from "../components/chrome";
+import { PropArt } from "../components/art";
 import { Fold, StackField, TextField } from "./devices-controls";
 
 type Prop = Settings["props"]["props"][number];
@@ -134,9 +134,7 @@ function NoProps({ onAdd }: { onAdd: () => void }) {
           </Button>
         </div>
       </div>
-      <div className="absolute right-10 -bottom-1">
-        <MascotPeek side="right" size={124} />
-      </div>
+      <PropArt className="absolute top-1/2 right-12 -translate-y-1/2" />
     </Card>
   );
 }

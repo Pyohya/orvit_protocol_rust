@@ -7,7 +7,7 @@ import { errText, useApp } from "../lib/store";
 import { bytes } from "../lib/format";
 import type { MonitorStats } from "../lib/types";
 import { PageHeader } from "../screens/Workspace";
-import { MascotPeek } from "../components/chrome";
+import { ListenArt, PortBusyArt } from "../components/art";
 import { Button, cx, Empty, IconButton, Input, NumberInput, Segmented, StatusDot, type Health } from "../components/ui";
 
 type Tab = "stats" | "bones" | "blends" | "packets" | "addresses";
@@ -164,13 +164,13 @@ export default function Monitor() {
 
       {!running || !stats ? (
         <div className="flex flex-1 items-center justify-center pb-16">
-          <Empty title="아직 듣고 있는 포트가 없어요 (・ω・)" art={<MascotPeek side="left" size={110} />}>
+          <Empty title="아직 듣고 있는 포트가 없어요 (・ω・)" art={<ListenArt className="mb-3" />}>
             수신을 시작하면 이 포트로 들어오는 VMC를 분석해요. 액터의 출력 대상에 이 포트를 추가하면 실제로 나가는 데이터를 확인할 수 있어요.
           </Empty>
         </div>
       ) : stats.error ? (
         <div className="flex flex-1 items-center justify-center pb-16">
-          <Empty title="앗, 포트를 열 수 없어요" art={<MascotPeek side="right" cover size={110} />}>
+          <Empty title="앗, 포트를 열 수 없어요" art={<PortBusyArt className="mb-3" />}>
             <span className="text-err">{stats.error}</span>
             <br />
             다른 프로그램이 이 포트를 쓰고 있지 않은지 확인하고, 포트를 바꿔 다시 시작해 주세요.

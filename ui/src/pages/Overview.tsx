@@ -8,12 +8,13 @@ import { useLogs } from "../lib/logs";
 import { summary } from "../lib/devices";
 import type { Actor, Settings, Telemetry } from "../lib/types";
 import { Button, Card, cx, type Health, IconButton, Section, StatusDot } from "../components/ui";
-import { MascotPeek } from "../components/chrome";
 import { ActorList, DeviceTiles, OutputCard, PropList, RecordCard, SlotCard } from "./overview-cards";
 import { bodyOrigin, hms, newActor, slotHealth, slotRate, slotSource } from "./overview-data";
 import bodyImg from "../assets/insights/body.png";
 import faceImg from "../assets/insights/face.png";
 import handsImg from "../assets/insights/fingers.png";
+// 액터가 없을 때 카드 오른쪽 아래의 캐릭터 (오르빗 아바타)
+import peekImg from "../assets/actor/avatar-peek.webp";
 
 export default function Overview() {
   const { scene, settings, tel, editScene, issues, focusActor } = useApp();
@@ -167,9 +168,7 @@ function NoActors({ onAdd }: { onAdd: () => void }) {
           </Button>
         </div>
       </div>
-      <div className="absolute right-12 -bottom-1">
-        <MascotPeek side="left" size={132} />
-      </div>
+      <img src={peekImg} alt="" draggable={false} className="pointer-events-none absolute right-8 bottom-0 h-[168px] select-none" />
     </Card>
   );
 }

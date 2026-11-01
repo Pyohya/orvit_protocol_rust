@@ -1,4 +1,4 @@
-// 타이틀 바, 토스트, 로그인/허브/빈 화면에서 같이 쓰는 캐릭터 그림
+// 타이틀 바, 토스트, 로그인 창 말풍선
 
 import { type ReactNode, useEffect, useState } from "react";
 import { Copy, Minus, Square, X } from "lucide-react";
@@ -6,12 +6,6 @@ import { win } from "../lib/api";
 import { useApp } from "../lib/store";
 import { cx, StatusDot } from "./ui";
 import logo from "../assets/logo-mark.png";
-import leftOpen from "../assets/login/left_open.png";
-import leftClose from "../assets/login/left_close.png";
-import rightOpen from "../assets/login/right_open.png";
-import rightClose from "../assets/login/right_close.png";
-
-export const MASCOT = { leftOpen, leftClose, rightOpen, rightClose };
 
 // 44px. 빈 곳 드래그로 창 이동, 더블클릭으로 최대화
 export function TitleBar({ left, right }: { left?: ReactNode; right?: ReactNode }) {
@@ -81,10 +75,4 @@ export function Bubble({ children, className }: { children: ReactNode; className
       <span className="absolute -bottom-[6px] left-4 size-2.5 rotate-45 border-r border-b border-[#3f4044] bg-menu" />
     </div>
   );
-}
-
-// 빈 화면, 오류용 캐릭터. 패널 아래 가장자리에 걸쳐서 아래가 잘린다
-export function MascotPeek({ side = "left", cover = false, size = 120 }: { side?: "left" | "right"; cover?: boolean; size?: number }) {
-  const src = side === "left" ? (cover ? leftClose : leftOpen) : cover ? rightClose : rightOpen;
-  return <img src={src} alt="" style={{ height: size }} className="pointer-events-none select-none" />;
 }

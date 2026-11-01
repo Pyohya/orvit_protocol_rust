@@ -7,7 +7,8 @@ import { ChevronDown, Copy, FolderOpen, Layers, LogIn, MoreHorizontal, Pencil, P
 import { api } from "../lib/api";
 import { errText, useApp } from "../lib/store";
 import type { SceneSummary } from "../lib/types";
-import { Bubble, MASCOT, TitleBar } from "../components/chrome";
+import { TitleBar } from "../components/chrome";
+import { StageArt } from "../components/art";
 import { Button, cx, Empty, IconButton, Input, Modal } from "../components/ui";
 import { ago } from "../lib/format";
 
@@ -61,7 +62,7 @@ export function Hub() {
               <div className="min-h-0 flex-1 overflow-y-auto">
                 <Greeting name={account.email?.split("@")[0]} count={scenes.length} last={lastScene} onOpenLast={() => lastScene && open(lastScene)} />
                 {scenes.length === 0 ? (
-                  <Empty art={<img src={MASCOT.rightOpen} alt="" className="mb-2 h-28" />} title="아직 씬이 없어요 (・ω・)">
+                  <Empty art={<StageArt className="mb-2" />} title="아직 씬이 없어요 (・ω・)">
                     씬은 액터, 입력 연결, 출력 포트를 묶은 작업 단위예요. 하나 만들면 바로 열려요.
                     <div className="mt-4">
                       <Button variant="primary" icon={<Plus size={16} />} onClick={create}>
@@ -99,7 +100,7 @@ export function Hub() {
                   </div>
                 )}
               </div>
-              {scenes.length > 0 && <Mascots />}
+              {scenes.length > 0 && <StageArt quiet className="pointer-events-none absolute right-8 bottom-6" />}
             </>
           ) : (
             <AccountTab />
@@ -143,17 +144,6 @@ function Greeting({ name, count, last, onOpenLast }: { name?: string; count: num
           최근 씬 열기 <span className="text-desc">{last}</span>
         </Button>
       )}
-    </div>
-  );
-}
-
-// 패널 아래에 걸친 캐릭터 둘
-function Mascots() {
-  return (
-    <div className="pointer-events-none absolute right-6 bottom-0 h-[132px] w-[300px]">
-      <img src={MASCOT.leftOpen} alt="" className="absolute right-[150px] -bottom-5 h-[120px] -rotate-3" />
-      <img src={MASCOT.rightOpen} alt="" className="absolute right-0 -bottom-3 h-[128px] rotate-2" />
-      <Bubble className="absolute -top-3 right-[118px]">오늘도 잘 부탁해요 ✦</Bubble>
     </div>
   );
 }
