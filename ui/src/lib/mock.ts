@@ -2,8 +2,9 @@
 // designed and reviewed without the app. Nothing here is used inside Tauri.
 // `?demo` swaps in a three-performer studio setup for product screenshots.
 
-import type { Account, License, LogLine, Scene, SceneSummary, Settings, Skeleton, Take, Telemetry } from "./types";
+import type { Account, License, LogLine, Scene, SceneSummary, Settings, Take, Telemetry } from "./types";
 import { mockCurves } from "./mock-curves";
+import { mockSkeleton } from "./mock-skeleton";
 
 const now = () => Math.floor(Date.now() / 1000);
 const clone = <T>(v: T): T => JSON.parse(JSON.stringify(v));
@@ -87,9 +88,9 @@ const takes: Take[] = [
 // StretchSense gloves on two performers, one prop.
 const DEMO = typeof location !== "undefined" && new URLSearchParams(location.search).has("demo");
 const CAST = [
-  { id: 0, name: "하루", body: 1, face: 1, glove: 3, port: 39539, phase: 0, dx: -1.15 },
-  { id: 1, name: "미오", body: 2, face: 2, glove: 4, port: 39540, phase: 1.7, dx: 0 },
-  { id: 2, name: "린", body: 3, face: 3, glove: null, port: 39541, phase: 3.1, dx: 1.15 },
+  { id: 0, name: "하루", body: 1, face: 1, glove: 3, port: 39539, phase: 0, dx: -1.05, dz: 0.1, yaw: 0.25, motion: "wave" as const },
+  { id: 1, name: "미오", body: 2, face: 2, glove: 4, port: 39540, phase: 1.7, dx: 0, dz: -0.25, yaw: 0, motion: "sway" as const },
+  { id: 2, name: "린", body: 3, face: 3, glove: null, port: 39541, phase: 3.1, dx: 1.05, dz: 0.15, yaw: -0.3, motion: "idle" as const },
 ];
 if (DEMO) {
   settings.chingmu.enabled = true;
@@ -157,29 +158,6 @@ function monitorStats() {
 let recording = { active: false, started: 0, take: "" };
 let playing: { path: string; started: number } | null = null;
 
-function skeleton(t: number, dx = 0, phase = 0): Skeleton {
-  t += phase;
-  const wave = Math.sin(t * 2.4) * 0.35;
-  const sway = Math.sin(t * 1.1) * 0.04;
-  const p = (x: number, y: number, z = 0): [number, number, number] => [x + dx + sway, y, z];
-  const hips = p(0, 1), spine = p(0, 1.2), chest = p(0, 1.36), neck = p(0, 1.5), head = p(0, 1.63);
-  const ls = p(0.18, 1.45), le = p(0.42, 1.48 + wave * 0.4), lh = p(0.6, 1.62 + wave);
-  const rs = p(-0.18, 1.45), re = p(-0.4, 1.3), rh = p(-0.48, 1.08);
-  const lt = p(0.1, 0.95), lk = p(0.11, 0.52), lf = p(0.12, 0.08);
-  const rt = p(-0.1, 0.95), rk = p(-0.11, 0.52), rf = p(-0.12, 0.08);
-  const seg = (a: number[], b: number[]) => ({ from: a as [number, number, number], to: b as [number, number, number], finger: false });
-  return {
-    segments: [
-      seg(hips, spine), seg(spine, chest), seg(chest, neck), seg(neck, head),
-      seg(chest, ls), seg(ls, le), seg(le, lh), seg(chest, rs), seg(rs, re), seg(re, rh),
-      seg(hips, lt), seg(lt, lk), seg(lk, lf), seg(hips, rt), seg(rt, rk), seg(rk, rf),
-    ],
-    joints: [hips, spine, chest, neck, ls, le, lh, rs, re, rh, lt, lk, lf, rt, rk, rf],
-    head,
-    hips,
-  };
-}
-
 function demoTelemetry(t: number): Telemetry {
   const jitter = (base: number, k = 0) => base + Math.sin(t * 3 + k) * 0.4;
   return {
@@ -198,7 +176,7 @@ function demoTelemetry(t: number): Telemetry {
       id: c.id, name: c.name, enabled: true, body_hz: jitter(120, i), face_hz: jitter(60, i + 1),
       hand_hz: c.glove ? [jitter(90, i), jitter(90, i + 2)] : [0, 0],
       body_age_ms: 6, frames_sent: Math.floor(t * 120) % 1000000, targets: [`127.0.0.1:${c.port}`], on_playback: playing !== null && i === 0,
-      skeleton: skeleton(t, c.dx, c.phase),
+      skeleton: mockSkeleton(t, { dx: c.dx, dz: c.dz, phase: c.phase, yaw: c.yaw, motion: c.motion, fingers: !!c.glove }),
     })) as Telemetry["actors"],
     gloves: [
       { performer: 3, left: true, name: "Performer 3", battery: 0.84, hz: jitter(90) },
@@ -247,7 +225,7 @@ function telemetry(): Telemetry {
     actors: [
       {
         id: 0, name: "Kim", enabled: true, body_hz: jitter(60), face_hz: jitter(33), hand_hz: [jitter(33), jitter(32)],
-        body_age_ms: 10, frames_sent: Math.floor(t * 60) % 100000, targets: ["127.0.0.1:39610"], on_playback: playing !== null, skeleton: skeleton(t),
+        body_age_ms: 10, frames_sent: Math.floor(t * 60) % 100000, targets: ["127.0.0.1:39610"], on_playback: playing !== null, skeleton: mockSkeleton(t, { fingers: true }),
       },
     ],
     gloves: [

@@ -7,12 +7,12 @@ import { BufferAttribute, BufferGeometry, Mesh, OrthographicCamera, PerspectiveC
 import { OrbitControls } from "three/examples/jsm/controls/OrbitControls.js";
 import { Check, ChevronDown, RotateCcw } from "lucide-react";
 import { useApp } from "../lib/store";
-import { hz } from "../lib/format";
 import { cx, IconButton } from "../components/ui";
 import { Menu } from "../screens/Hub";
 import type { ActorTelemetry, Telemetry } from "../lib/types";
-import { actorColor } from "./actors-parts";
+import { actorColor, Swatch } from "./actors-parts";
 import { gridMaterial, jointMaterial, TOKENS } from "./viewer-gl";
+import { type Figure, Figures, FloorMarks, StageLights } from "./stage-figure";
 
 type View = "free" | "front" | "side" | "top";
 type Vec3 = [number, number, number];
@@ -31,12 +31,17 @@ const ORTHO: Record<Exclude<View, "free">, [number, number]> = {
   top: [0, 1e-4],
 };
 const HOME = { yaw: 0.5, pitch: 0.28, distance: 4.2, target: new Vector3(0, 0.9, 0) };
+// 개요에 넣는 작은 무대는 조금 멀리서 낮게 본다
+const HOME_SMALL = { yaw: 0.4, pitch: 0.13, distance: 4.3, target: new Vector3(0, 0.9, 0) };
+type Home = typeof HOME;
 const FOV = 40;
 
 // Unity는 왼손 좌표계(+Z 앞). Z를 뒤집어야 화면 오른쪽이 +X
 const p3 = (v: Vec3): Vec3 => [v[0], v[1], -v[2]];
 
 interface Display {
+  /** 사람 모형. 끄면 뼈대 선만 */
+  model: boolean;
   grid: boolean;
   names: boolean;
   fingers: boolean;
@@ -57,27 +62,39 @@ interface Rig {
   ortho: OrthographicCamera;
   target: Vector3;
   controls: OrbitControls | null;
+  /** 사용자가 끌고 있는 중 */
+  busy: boolean;
   goal: Goal | null;
   free: { pos: Vector3; target: Vector3 };
 }
 
-function makeRig(): Rig {
+function makeRig(home: Home): Rig {
   const persp = new PerspectiveCamera(FOV, 1, 0.05, 400);
-  persp.position.copy(HOME.target).add(new Vector3().setFromSphericalCoords(HOME.distance, Math.PI / 2 - HOME.pitch, -HOME.yaw));
+  persp.position.copy(home.target).add(new Vector3().setFromSphericalCoords(home.distance, Math.PI / 2 - home.pitch, -home.yaw));
   const ortho = new OrthographicCamera(-1, 1, 1, -1, -400, 400);
-  return { view: "free", persp, ortho, target: HOME.target.clone(), controls: null, goal: null, free: { pos: persp.position.clone(), target: HOME.target.clone() } };
+  return { view: "free", persp, ortho, target: home.target.clone(), controls: null, busy: false, goal: null, free: { pos: persp.position.clone(), target: home.target.clone() } };
 }
 
-const homeGoal = (): Goal => ({ theta: -HOME.yaw, phi: Math.PI / 2 - HOME.pitch, radius: HOME.distance, target: HOME.target.clone() });
+const homeGoal = (home: Home): Goal => ({ theta: -home.yaw, phi: Math.PI / 2 - home.pitch, radius: home.distance, target: home.target.clone() });
 
-// 페이지 전환 후에도 유지
+// 페이지 전환 후에도 유지. 3D 뷰와 개요의 무대는 시점을 따로 갖는다
 let savedRig: Rig | null = null;
-let lastDisplay: Display = { grid: true, names: true, fingers: true, props: true };
+let savedSmallRig: Rig | null = null;
+let lastDisplay: Display = { model: true, grid: true, names: true, fingers: true, props: true };
+const SMALL_DISPLAY: Display = { model: true, grid: true, names: true, fingers: true, props: true };
 
 export default function Viewer() {
+  return <Stage />;
+}
+
+// small: 개요에 넣는 무대. 도구 막대와 단축키 없이 움직임만 보여 주고, 시점이 액터들을 따라간다
+export function Stage({ small = false, selected = null }: { small?: boolean; selected?: number | null }) {
   const tel = useApp((s) => s.tel);
   const scene = useApp((s) => s.scene);
-  const rig = useMemo(() => savedRig ?? (savedRig = makeRig()), []);
+  const home = small ? HOME_SMALL : HOME;
+  const rig = useMemo(() => (small ? (savedSmallRig ??= makeRig(HOME_SMALL)) : (savedRig ??= makeRig(HOME))), [small]);
+  // 화면은 새 데이터가 오거나 시점이 바뀔 때만 다시 그린다. kick은 캔버스 밖에서 한 번 더 그리게 하는 손잡이
+  const kick = useRef<() => void>(() => {});
   const [view, setView] = useState<View>(rig.view);
   const [display, setDisplayState] = useState<Display>(lastDisplay);
   const [menu, setMenu] = useState(false);
@@ -86,6 +103,9 @@ export default function Viewer() {
   const tagLayer = useRef<HTMLDivElement>(null);
   const tagAt = useRef(new Map<string, Vec3>());
 
+  // 작은 무대는 표시 설정과 상관없이 모형, 격자, 이름을 보여 준다
+  const show = small ? SMALL_DISPLAY : display;
+
   const setDisplay = (patch: Partial<Display>) => {
     lastDisplay = { ...display, ...patch };
     setDisplayState(lastDisplay);
@@ -93,7 +113,25 @@ export default function Viewer() {
 
   const resetCamera = () => {
     setView("free");
-    rig.goal = homeGoal();
+    rig.goal = homeGoal(home);
+    kick.current();
+  };
+
+  // 액터 한 명을 화면 가운데로
+  const frame = (a: ActorTelemetry) => {
+    const h = a.skeleton?.hips;
+    const c = rig.controls;
+    if (!h || !c) return;
+    const to = new Vector3(h[0], 0.95, -h[2]);
+    if (rig.view === "free") {
+      const s = new Spherical().setFromVector3(rig.persp.position.clone().sub(c.target));
+      rig.goal = { theta: s.theta, phi: s.phi, radius: Math.min(s.radius, 3.4), target: to };
+    } else {
+      const d = to.sub(c.target);
+      c.target.add(d);
+      rig.ortho.position.add(d);
+    }
+    kick.current();
   };
 
   // OrbitControls는 document에 keydown을 걸어 두는데, 캔버스가 문서에서 떨어진 뒤에 끊으면 그걸 못 지운다.
@@ -111,29 +149,44 @@ export default function Viewer() {
       c.target.add(d);
       rig.ortho.position.add(d);
     }
+    kick.current();
   };
 
   useEffect(() => {
+    if (small) return;
     const k = (e: KeyboardEvent) => {
       if (e.ctrlKey || e.altKey || e.metaKey || e.shiftKey) return;
       const el = e.target as HTMLElement | null;
       if (el && (el.tagName === "INPUT" || el.tagName === "TEXTAREA" || el.tagName === "SELECT" || el.isContentEditable)) return;
       const hit = VIEWS.find((x) => x.key === e.key);
-      if (hit) setView(hit.v);
+      if (hit) (setView(hit.v), kick.current());
       else if (e.key.toLowerCase() === "f") resetCamera();
     };
     window.addEventListener("keydown", k);
     return () => window.removeEventListener("keydown", k);
-  }, []);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [small]);
 
   const shown = (tel?.actors ?? [])
     .map((a, i) => ({ a, color: actorColor(scene, a.id, i) }))
     .filter(({ a }) => a.skeleton && a.body_age_ms != null && a.body_age_ms <= 3000);
   const ortho = view !== "free";
+  // 작은 무대는 액터들이 서 있는 곳의 가운데를 천천히 따라간다. 끄는 중에는 건드리지 않는다
+  const cx0 = shown.length ? shown.reduce((n, { a }) => n + (a.skeleton!.hips?.[0] ?? 0), 0) / shown.length : 0;
+  const cz0 = shown.length ? shown.reduce((n, { a }) => n - (a.skeleton!.hips?.[2] ?? 0), 0) / shown.length : 0;
+  useEffect(() => {
+    const c = rig.controls;
+    if (!small || !c || rig.busy || !shown.length) return;
+    if (Math.hypot(c.target.x - cx0, c.target.z - cz0) < 0.3) return;
+    const s = new Spherical().setFromVector3(rig.persp.position.clone().sub(c.target));
+    rig.goal = { theta: s.theta, phi: s.phi, radius: s.radius, target: new Vector3(cx0, c.target.y, cz0) };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [small, cx0, cz0]);
+  const figures: Figure[] = shown.map(({ a, color }) => ({ key: a.id, skeleton: a.skeleton!, color, strong: selected != null && a.id === selected }));
 
   // 이름표 (액터 머리 위, 소품 옆)
   const tags: { key: string; at: Vec3; name: string; color?: string }[] = [];
-  if (display.names) {
+  if (show.names) {
     for (const { a, color } of shown) {
       const sk = a.skeleton!;
       const head = sk.head ? p3(sk.head) : null;
@@ -143,7 +196,7 @@ export default function Viewer() {
       tags.push({ key: `a${a.id}`, at: [base[0], top + 0.12, base[2]], name: a.name, color });
     }
   }
-  if (display.props) {
+  if (show.props) {
     for (const p of tel?.props ?? []) {
       if (!p.tracked) continue;
       const at = p3(p.pos);
@@ -154,23 +207,30 @@ export default function Viewer() {
 
   return (
     <div className="relative min-h-0 flex-1 overflow-hidden bg-linear-to-b from-raised to-well" onDoubleClick={recenter}>
-      <Canvas flat dpr={[1, 2]} gl={{ antialias: true, alpha: true }}>
+      <Canvas flat dpr={[1, 2]} frameloop="demand" gl={{ antialias: true, alpha: true }}>
+        <Pulse kick={kick} stamp={tel} />
         <Director rig={rig} view={view} />
         <Meters gizmo={gizmo} fps={fps} />
         <Tags layer={tagLayer} at={tagAt} />
-        {display.grid && <Grid rig={rig} view={view} />}
-        {shown.map(({ a, color }) => (
-          <ActorRig key={a.id} actor={a} color={color} fingers={display.fingers} />
-        ))}
-        {display.props && <Props props={tel?.props ?? []} />}
+        {show.grid && <Grid rig={rig} view={view} />}
+        {show.model ? (
+          <>
+            <StageLights />
+            <FloorMarks figures={figures} />
+            <Figures figures={figures} fingers={show.fingers} />
+          </>
+        ) : (
+          shown.map(({ a, color }) => <ActorRig key={a.id} actor={a} color={color} fingers={show.fingers} />)
+        )}
+        {show.props && <Props props={tel?.props ?? []} />}
       </Canvas>
 
       <div ref={tagLayer} className="pointer-events-none absolute inset-0 overflow-hidden">
         {tags.map((t) => (
           <div key={t.key} data-tag={t.key} className="absolute top-0 left-0" style={HIDDEN}>
             {t.color ? (
-              <div className="flex -translate-x-1/2 -translate-y-1/2 items-center gap-1.5 rounded-md border border-line-strong bg-menu/85 px-1.5 py-px text-xs font-medium whitespace-nowrap text-fg">
-                <span className="size-1.5 rounded-full" style={{ background: t.color }} />
+              <div className="flex -translate-x-1/2 -translate-y-1/2 items-center gap-1.5 rounded-md border border-line-strong bg-menu px-1.5 py-px text-xs font-medium whitespace-nowrap text-fg">
+                <Swatch color={t.color} />
                 {t.name}
               </div>
             ) : (
@@ -180,58 +240,72 @@ export default function Viewer() {
         ))}
       </div>
 
-      <div className="pointer-events-none absolute top-3.5 left-4 z-10 space-y-2">
-        <div className="text-sm font-medium text-fg-2">{VIEWS.find((x) => x.v === view)!.hud}</div>
-        {shown.length > 0 && (
-          <div className="space-y-1">
-            {shown.map(({ a, color }) => (
-              <div key={a.id} className="flex h-5 items-center gap-2 text-xs">
-                <span className="h-3 w-[3px] rounded-full" style={{ background: color }} />
-                <span className="font-medium text-fg">{a.name}</span>
-                <span className="num text-fg-3">
-                  바디 {hz(a.body_hz)}
-                  {a.face_hz > 0.5 && ` · 얼굴 ${hz(a.face_hz)}`}
-                </span>
-              </div>
-            ))}
+      {!small && (
+        <div
+          onDoubleClick={(e) => e.stopPropagation()}
+          className="absolute top-3 left-3 z-10 w-[272px] rounded-xl border border-line-strong bg-menu p-1 shadow-medium"
+        >
+          <div className="flex h-7 items-center justify-between px-2 text-xs text-muted">
+            <span>{VIEWS.find((x) => x.v === view)!.hud}</span>
+            <span className="num">액터 {shown.length}</span>
           </div>
-        )}
-      </div>
+          {shown.map(({ a, color }) => (
+            <button
+              key={a.id}
+              onClick={() => frame(a)}
+              title="누르면 이 액터를 가운데로 가져와요"
+              className="flex h-8 w-full items-center gap-2.5 rounded-lg px-2 text-left transition-colors duration-100 hover:bg-white/5"
+            >
+              <Swatch color={color} />
+              <span className="min-w-0 flex-1 truncate text-sm font-medium text-fg">{a.name}</span>
+              <span className="num shrink-0 text-xs text-fg-3">
+                바디 {Math.round(a.body_hz)}
+                {a.face_hz > 0.5 && ` · 얼굴 ${Math.round(a.face_hz)}`}
+                {Math.max(...a.hand_hz) > 0.5 && ` · 손 ${Math.round(Math.max(...a.hand_hz))}`}
+              </span>
+            </button>
+          ))}
+        </div>
+      )}
 
-      <Toolbar view={view} onView={setView} onReset={resetCamera} menu={menu} setMenu={setMenu} display={display} setDisplay={setDisplay} />
+      {!small && <Toolbar view={view} onView={(v) => (setView(v), kick.current())} onReset={resetCamera} menu={menu} setMenu={setMenu} display={display} setDisplay={setDisplay} />}
 
       {shown.length === 0 && (
         <div className="pointer-events-none absolute inset-0 flex flex-col items-center justify-center gap-1.5 text-center">
           <div className="text-fg-3">수신 중인 바디 데이터가 없어요</div>
-          <div className="text-sm text-desc">액터에 바디 입력을 연결하면 여기서 움직임을 볼 수 있어요</div>
+          {!small && <div className="text-sm text-desc">액터에 바디 입력을 연결하면 여기서 움직임을 볼 수 있어요</div>}
         </div>
       )}
 
-      <svg ref={gizmo} width={72} height={72} viewBox="0 0 72 72" className="pointer-events-none absolute bottom-3 left-3 z-10">
-        <circle cx={36} cy={36} r={33} className="fill-frame/40 stroke-line-strong" strokeWidth={1} />
-        {AXES.map((a) => (
-          <g key={a.label} data-axis={a.label}>
-            <line x1={36} y1={36} x2={36} y2={36} stroke={a.color} strokeWidth={a.neg ? 1 : 1.75} strokeOpacity={a.neg ? 0.45 : 1} strokeLinecap="round" />
-            <circle cx={36} cy={36} r={a.neg ? 2.5 : 7} fill={a.neg ? "none" : a.color} stroke={a.color} strokeOpacity={a.neg ? 0.55 : 1} />
-            {!a.neg && (
-              <text x={36} y={36} textAnchor="middle" dominantBaseline="central" className="fill-frame text-[9px] font-semibold">
-                {a.label}
-              </text>
-            )}
-          </g>
-        ))}
-      </svg>
+      {!small && (
+        <>
+          <svg ref={gizmo} width={72} height={72} viewBox="0 0 72 72" className="pointer-events-none absolute bottom-3 left-3 z-10">
+            <circle cx={36} cy={36} r={33} className="fill-frame/40 stroke-line-strong" strokeWidth={1} />
+            {AXES.map((a) => (
+              <g key={a.label} data-axis={a.label}>
+                <line x1={36} y1={36} x2={36} y2={36} stroke={a.color} strokeWidth={a.neg ? 1 : 1.75} strokeOpacity={a.neg ? 0.45 : 1} strokeLinecap="round" />
+                <circle cx={36} cy={36} r={a.neg ? 2.5 : 7} fill={a.neg ? "none" : a.color} stroke={a.color} strokeOpacity={a.neg ? 0.55 : 1} />
+                {!a.neg && (
+                  <text x={36} y={36} textAnchor="middle" dominantBaseline="central" className="fill-frame text-[9px] font-semibold">
+                    {a.label}
+                  </text>
+                )}
+              </g>
+            ))}
+          </svg>
 
-      <div className="pointer-events-none absolute right-4 bottom-3 z-10 flex items-center gap-3 text-xs whitespace-nowrap text-fg-3">
-        <span>{ortho ? "회전은 자유 시점(1)에서 · 오른쪽 드래그 이동 · 휠 확대" : "드래그 회전 · 오른쪽 드래그 이동 · 휠 확대 · 더블클릭 가운데로"}</span>
-        {display.grid && (
-          <span className="flex items-center gap-1.5 text-fg-3">
-            <span className="h-1.5 w-4 border-x border-b border-fg-4" />
-            격자 1 m · 10 cm
-          </span>
-        )}
-        <span ref={fps} title="화면 갱신 속도" className="num w-16 text-right text-fg-3" />
-      </div>
+          <div className="pointer-events-none absolute right-4 bottom-3 z-10 flex items-center gap-3 text-xs whitespace-nowrap text-fg-3">
+            <span>{ortho ? "회전은 자유 시점(1)에서 · 오른쪽 드래그 이동 · 휠 확대" : "드래그 회전 · 오른쪽 드래그 이동 · 휠 확대 · 더블클릭 가운데로"}</span>
+            {show.grid && (
+              <span className="flex items-center gap-1.5 text-fg-3">
+                <span className="h-1.5 w-4 border-x border-b border-fg-4" />
+                격자 1 m · 10 cm
+              </span>
+            )}
+            <span ref={fps} title="화면 갱신 속도" className="num w-16 text-right text-fg-3" />
+          </div>
+        </>
+      )}
     </div>
   );
 }
@@ -267,6 +341,7 @@ function Toolbar({
   setDisplay: (p: Partial<Display>) => void;
 }) {
   const opts: [keyof Display, string][] = [
+    ["model", "사람 모형"],
     ["grid", "바닥 격자"],
     ["names", "액터 이름"],
     ["fingers", "손가락"],
@@ -275,7 +350,7 @@ function Toolbar({
   return (
     <div
       onDoubleClick={(e) => e.stopPropagation()}
-      className="absolute top-3 right-3 z-20 flex items-center gap-0.5 rounded-lg border border-line-strong bg-menu/90 p-0.5 shadow-medium backdrop-blur-md"
+      className="absolute top-3 right-3 z-20 flex items-center gap-0.5 rounded-lg border border-line-strong bg-menu p-0.5 shadow-medium"
     >
       {VIEWS.map((x) => (
         <button
@@ -326,11 +401,27 @@ function Toolbar({
   );
 }
 
+// 새 텔레메트리가 올 때마다 한 장 그린다. 인스턴스 행렬은 React 밖에서 바뀌어서 직접 알려야 한다
+function Pulse({ kick, stamp }: { kick: RefObject<() => void>; stamp: unknown }) {
+  const invalidate = useThree((s) => s.invalidate);
+  useLayoutEffect(() => {
+    kick.current = invalidate;
+    return () => {
+      kick.current = () => {};
+    };
+  }, [kick, invalidate]);
+  useLayoutEffect(() => {
+    invalidate();
+  }, [stamp, invalidate]);
+  return null;
+}
+
 // 자유 시점은 원근, 정면/측면/위는 직교 카메라
 function Director({ rig, view }: { rig: Rig; view: View }) {
   const gl = useThree((s) => s.gl);
   const size = useThree((s) => s.size);
   const set = useThree((s) => s.set);
+  const invalidate = useThree((s) => s.invalidate);
 
   // 아래 view effect보다 먼저 있어야 함
   useLayoutEffect(() => {
@@ -343,14 +434,18 @@ function Director({ rig, view }: { rig: Rig; view: View }) {
     c.minZoom = 8;
     c.maxZoom = 3000;
     c.target.copy(rig.target);
-    c.addEventListener("start", () => (rig.goal = null));
+    c.addEventListener("start", () => ((rig.goal = null), (rig.busy = true)));
+    c.addEventListener("end", () => (rig.busy = false));
+    // 돌리는 동안과 감쇠가 끝날 때까지 계속 그린다
+    c.addEventListener("change", () => invalidate());
     rig.controls = c;
     return () => {
       rig.target.copy(c.target);
       c.dispose();
       rig.controls = null;
+      rig.busy = false;
     };
-  }, [gl, rig]);
+  }, [gl, rig, invalidate]);
 
   useLayoutEffect(() => {
     rig.persp.aspect = size.width / Math.max(1, size.height);
@@ -385,7 +480,8 @@ function Director({ rig, view }: { rig: Rig; view: View }) {
     c.maxPolarAngle = free ? 1.75 : Math.PI;
     c.update();
     set({ camera: free ? persp : ortho });
-  }, [view, rig, set]);
+    invalidate();
+  }, [view, rig, set, invalidate]);
 
   useFrame((_, dt) => {
     const c = rig.controls;
@@ -408,6 +504,7 @@ function Director({ rig, view }: { rig: Rig; view: View }) {
         rig.goal = null;
       }
       cam.position.copy(c.target).add(new Vector3().setFromSpherical(s));
+      invalidate();
     }
     c.update();
   });

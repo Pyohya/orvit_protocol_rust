@@ -1,20 +1,23 @@
 // 개요 대시보드 (예전 Electron 개요 참고)
 
-import { useState } from "react";
-import { ArrowRight, Cpu, Plus, TriangleAlert } from "lucide-react";
+import { lazy, Suspense, useState } from "react";
+import { ArrowRight, Cpu, Maximize2, Plus, TriangleAlert } from "lucide-react";
 import { PageHeader } from "../screens/Workspace";
 import { useApp } from "../lib/store";
 import { useLogs } from "../lib/logs";
-import { summary } from "../lib/devices";
 import type { Actor, Settings, Telemetry } from "../lib/types";
-import { Button, Card, cx, type Health, IconButton, Section, StatusDot } from "../components/ui";
-import { ActorList, DeviceTiles, OutputCard, PropList, RecordCard, SlotCard } from "./overview-cards";
+import { Button, Card, cx, type Health, IconButton, Section } from "../components/ui";
+import { ActorList, DeviceRows, OutputRow, PropList } from "./overview-lists";
+import { SlotCard } from "./overview-slots";
 import { bodyOrigin, hms, newActor, slotHealth, slotRate, slotSource } from "./overview-data";
 import bodyImg from "../assets/insights/body.png";
 import faceImg from "../assets/insights/face.png";
 import handsImg from "../assets/insights/fingers.png";
 // 액터가 없을 때 카드 오른쪽 아래의 캐릭터 (오르빗 아바타)
 import peekImg from "../assets/actor/avatar-peek.webp";
+
+// three.js는 무대를 그릴 때만 받는다
+const Stage = lazy(() => import("./Viewer").then((m) => ({ default: m.Stage })));
 
 export default function Overview() {
   const { scene, settings, tel, editScene, issues, focusActor } = useApp();
@@ -27,14 +30,13 @@ export default function Overview() {
     useApp.setState({ focusActor: a.id, page: "actors" });
   };
   const empty = scene.actors.length === 0;
-  const dev = summary(settings, tel);
   const actor = scene.actors.find((a) => a.id === selected) ?? scene.actors[0] ?? null;
   const problems = actor ? issues.filter((x) => x.actor === actor.id) : [];
   const editActor = () => actor && useApp.setState({ focusActor: actor.id, page: "actors" });
 
   return (
     <div className="flex min-h-0 flex-1 flex-col">
-      <PageHeader title="개요" sub={empty ? undefined : `액터 ${scene.actors.length}명 · 입력 ${dev.live}/${dev.on} 수신 중`}>
+      <PageHeader title="개요">
         <Button variant="ghost" icon={<Cpu size={15} />} onClick={() => useApp.getState().setPage("devices")}>
           입력 장치
         </Button>
@@ -61,8 +63,9 @@ export default function Overview() {
           </aside>
 
           <div className="min-w-0 space-y-8">
+            {!empty && <StageCard selected={actor?.id ?? null} />}
             <Section
-              title={actor ? `연결 상태 · ${actor.name || "이름 없음"}` : "연결 상태"}
+              title={actor ? `${actor.name || "이름 없음"}의 연결` : "연결"}
               right={
                 actor && (
                   <button className="flex items-center gap-1 text-sm text-fg-3 hover:text-fg-2" onClick={editActor}>
@@ -72,7 +75,14 @@ export default function Overview() {
                 )
               }
             >
-              {actor ? <Slots actor={actor} settings={settings} tel={tel} /> : <NoActors onAdd={addActor} />}
+              {actor ? (
+                <>
+                  <Slots actor={actor} settings={settings} tel={tel} />
+                  <OutputRow actor={actor} settings={settings} tel={tel} />
+                </>
+              ) : (
+                <NoActors onAdd={addActor} />
+              )}
               {problems.map((p, i) => (
                 <div key={i} className="flex items-start gap-2 text-sm text-fg-2">
                   <TriangleAlert size={14} className="mt-0.5 shrink-0 text-warn" />
@@ -81,25 +91,16 @@ export default function Overview() {
               ))}
             </Section>
 
-            <div className="grid grid-cols-2 gap-3">
-              <OutputCard actor={actor} settings={settings} tel={tel} />
-              <RecordCard tel={tel} />
-            </div>
-
             <Section
               title="입력 장치"
               right={
-                <div className="flex items-center gap-3 text-sm">
-                  <span className="num text-fg-3">
-                    {dev.on}개 켜짐 · {dev.live}개 수신 중
-                  </span>
-                  <button className="text-fg-3 hover:text-fg-2" onClick={() => useApp.getState().setPage("devices")}>
-                    모두 보기
-                  </button>
-                </div>
+                <button className="flex items-center gap-1 text-sm text-fg-3 hover:text-fg-2" onClick={() => useApp.getState().setPage("devices")}>
+                  모두 보기
+                  <ArrowRight size={13} />
+                </button>
               }
             >
-              <DeviceTiles settings={settings} tel={tel} />
+              <DeviceRows settings={settings} tel={tel} />
             </Section>
 
             <Recent />
@@ -154,6 +155,27 @@ function Slots({ actor, settings, tel }: { actor: Actor; settings: Settings; tel
   );
 }
 
+// 지금 나가는 움직임. 3D 뷰와 같은 그림을 작게 보여 준다
+function StageCard({ selected }: { selected: number | null }) {
+  return (
+    <div className="relative flex h-[330px] flex-col overflow-hidden rounded-xl border border-line-strong bg-well">
+      <Suspense fallback={null}>
+        <Stage small selected={selected} />
+      </Suspense>
+      <div className="pointer-events-none absolute top-3 left-4 text-sm font-medium text-muted">지금 나가는 움직임</div>
+      <button
+        onClick={() => useApp.getState().setPage("viewer")}
+        onDoubleClick={(e) => e.stopPropagation()}
+        title="3D 뷰에서 크게 보기 (Ctrl+6)"
+        className="absolute top-2 right-2 flex h-7 items-center gap-1.5 rounded-full px-2.5 text-sm text-fg-3 transition-colors duration-100 hover:bg-white/5 hover:text-fg-2"
+      >
+        <Maximize2 size={13} />
+        3D 뷰
+      </button>
+    </div>
+  );
+}
+
 function NoActors({ onAdd }: { onAdd: () => void }) {
   return (
     <Card className="relative flex min-h-[220px] items-center overflow-hidden px-8 py-8">
@@ -173,42 +195,37 @@ function NoActors({ onAdd }: { onAdd: () => void }) {
   );
 }
 
+// 이번 실행의 경고와 오류. 없으면 아무것도 그리지 않는다
 function Recent() {
   const lines = useLogs((l) => l.lines);
   const recent = lines.filter((l) => l.level === "warn" || l.level === "error").slice(-6).reverse();
+  if (recent.length === 0) return null;
   return (
     <Section
       title="최근 경고·오류"
       right={
-        <button className="text-sm text-fg-3 hover:text-fg-2" onClick={() => useApp.getState().setPage("logs")}>
+        <button className="flex items-center gap-1 text-sm text-fg-3 hover:text-fg-2" onClick={() => useApp.getState().setPage("logs")}>
           로그 보기
+          <ArrowRight size={13} />
         </button>
       }
     >
-      <Card className="overflow-hidden">
-        {recent.length === 0 ? (
-          <div className="flex h-11 items-center gap-3 px-4 text-sm text-fg-3">
-            <StatusDot health="live" />
-            이번 실행에서 경고나 오류가 없었어요.
-          </div>
-        ) : (
-          recent.map((l) => {
-            const err = l.level === "error";
-            return (
-              <div
-                key={l.seq}
-                title={l.message}
-                className="grid h-10 grid-cols-[16px_72px_minmax(100px,160px)_minmax(0,1fr)] items-center gap-x-4 border-b border-line px-4 text-sm last:border-b-0"
-              >
-                <StatusDot health={err ? "error" : "stale"} />
-                <span className="num text-fg-3">{hms(l.at)}</span>
-                <span className="truncate text-fg-3">{l.target}</span>
-                <span className={cx("truncate", err ? "text-err" : "text-fg-2")}>{l.message}</span>
-              </div>
-            );
-          })
-        )}
-      </Card>
+      <div>
+        {recent.map((l) => {
+          const err = l.level === "error";
+          return (
+            <div
+              key={l.seq}
+              title={l.message}
+              className="grid h-10 grid-cols-[72px_minmax(100px,160px)_minmax(0,1fr)] items-center gap-x-4 border-b border-line px-1 text-sm last:border-b-0"
+            >
+              <span className="num text-fg-3">{hms(l.at)}</span>
+              <span className="truncate text-fg-3">{l.target}</span>
+              <span className={cx("truncate", err ? "text-err" : "text-warn")}>{l.message}</span>
+            </div>
+          );
+        })}
+      </div>
     </Section>
   );
 }

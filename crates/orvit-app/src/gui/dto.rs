@@ -38,6 +38,8 @@ pub struct Segment {
     pub from: [f32; 3],
     pub to: [f32; 3],
     pub finger: bool,
+    /// `to` 쪽 본의 HumanBodyBones 번호. 3D 뷰가 부위별 굵기를 정할 때 쓴다
+    pub bone: u8,
 }
 
 #[derive(Clone, Serialize)]
@@ -194,7 +196,7 @@ fn skeleton(pose: &orvit_core::frame::BodyPose) -> SkeletonDto {
             joints.push(t.pos.to_array());
         }
         if let Some(pt) = pose.mask.resolved_parent(b).and_then(|p| world[p.index()]) {
-            segments.push(Segment { from: pt.pos.to_array(), to: t.pos.to_array(), finger: b.is_finger() });
+            segments.push(Segment { from: pt.pos.to_array(), to: t.pos.to_array(), finger: b.is_finger(), bone: b.index() as u8 });
         }
     }
     let at = |b: HumanBone| world[b.index()].map(|t| t.pos.to_array());

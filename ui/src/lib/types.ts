@@ -269,7 +269,8 @@ export interface Discovered {
 }
 
 export interface Skeleton {
-  segments: { from: [number, number, number]; to: [number, number, number]; finger: boolean }[];
+  /** bone: `to` 쪽 본의 HumanBodyBones 번호 */
+  segments: { from: [number, number, number]; to: [number, number, number]; finger: boolean; bone?: number }[];
   joints: [number, number, number][];
   head: [number, number, number] | null;
   hips: [number, number, number] | null;
