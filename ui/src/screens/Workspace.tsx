@@ -107,7 +107,9 @@ async function toggleRecording() {
   const { tel, settings, toast } = useApp.getState();
   try {
     if (tel?.recording.active) {
-      const r = await api.stopRecording();
+      // 긴 테이크는 압축하느라 몇 초 넘게 걸린다
+      const slow = setTimeout(() => toast("테이크를 저장하는 중이에요. 송출은 계속돼요", "info"), 1500);
+      const r = await api.stopRecording().finally(() => clearTimeout(slow));
       if (r) toast(`테이크를 저장했어요: 파일 ${r.files}개 ✦`, "ok");
       r?.errors.forEach((e) => toast(e, "error"));
     } else {

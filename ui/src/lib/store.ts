@@ -125,6 +125,13 @@ export const useApp = create<State>((set, get) => ({
 
   async init() {
     const [info, account, scenes, lastScene] = await Promise.all([api.appInfo(), api.account(), api.scenes(), api.lastScene()]);
+    // 화면만 다시 뜬 경우(새로고침). 엔진은 씬을 연 채 송출 중이라 허브로 가면 안 된다
+    const open = await api.workspace().catch(() => null);
+    if (open) {
+      unlisten?.();
+      unlisten = await onTelemetry((tel) => set({ tel }));
+      set({ screen: "workspace", sceneName: open.scene_name, settings: open.settings, scene: open.scene, issues: open.issues, recordingsDir: open.recordings_dir });
+    }
     set({ info, account, scenes, lastScene, ready: true });
     if (!remoteHooked) {
       remoteHooked = true;

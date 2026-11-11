@@ -134,6 +134,7 @@ if (DEMO) {
 }
 
 let paused = false;
+let opened = false;
 let monitorPort: number | null = null;
 let monitorStarted = 0;
 let testSignal = false;
@@ -336,9 +337,11 @@ export const mock = {
         if (!account.email) throw "로그인이 필요합니다.";
         if (!account.licensed) throw "라이선스 등록이 필요합니다.";
         scene = { ...scene, name: String(a.name) };
+        opened = true;
         return null;
-      case "scene_close": playing = null; return null;
+      case "scene_close": playing = null; opened = false; return null;
       case "workspace_get":
+        if (!opened) throw "열린 씬이 없습니다.";
         return { scene_name: scene.name, settings: clone(settings), scene: clone(scene), issues: [], recordings_dir: "C:/Users/me/AppData/Roaming/Orvit/data/recordings" };
       case "settings_set": Object.assign(settings, a.settings); return null;
       case "scene_set": scene = a.scene as Scene; return [];

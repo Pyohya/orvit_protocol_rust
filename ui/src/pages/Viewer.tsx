@@ -2,7 +2,7 @@
 
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type RefObject } from "react";
 import { Canvas, useFrame, useThree } from "@react-three/fiber";
-import { Billboard, Html, Line } from "@react-three/drei";
+import { Billboard, Line } from "@react-three/drei";
 import { BufferAttribute, BufferGeometry, Mesh, OrthographicCamera, PerspectiveCamera, PlaneGeometry, Quaternion, Spherical, Vector3 } from "three";
 import { OrbitControls } from "three/examples/jsm/controls/OrbitControls.js";
 import { Check, ChevronDown, RotateCcw } from "lucide-react";
@@ -83,6 +83,8 @@ export default function Viewer() {
   const [menu, setMenu] = useState(false);
   const gizmo = useRef<SVGSVGElement>(null);
   const fps = useRef<HTMLSpanElement>(null);
+  const tagLayer = useRef<HTMLDivElement>(null);
+  const tagAt = useRef(new Map<string, Vec3>());
 
   const setDisplay = (patch: Partial<Display>) => {
     lastDisplay = { ...display, ...patch };
@@ -93,6 +95,10 @@ export default function Viewer() {
     setView("free");
     rig.goal = homeGoal();
   };
+
+  // OrbitControls는 document에 keydown을 걸어 두는데, 캔버스가 문서에서 떨어진 뒤에 끊으면 그걸 못 지운다.
+  // 그러면 3D 뷰를 열 때마다 캔버스와 화면 전체가 메모리에 남아서, 떨어지기 전에 여기서 끊는다
+  useLayoutEffect(() => () => rig.controls?.disconnect(), [rig]);
 
   const recenter = () => {
     const c = rig.controls;
@@ -125,17 +131,54 @@ export default function Viewer() {
     .filter(({ a }) => a.skeleton && a.body_age_ms != null && a.body_age_ms <= 3000);
   const ortho = view !== "free";
 
+  // 이름표 (액터 머리 위, 소품 옆)
+  const tags: { key: string; at: Vec3; name: string; color?: string }[] = [];
+  if (display.names) {
+    for (const { a, color } of shown) {
+      const sk = a.skeleton!;
+      const head = sk.head ? p3(sk.head) : null;
+      const base = head ?? (sk.hips ? p3(sk.hips) : null);
+      if (!base) continue;
+      const top = head ? head[1] + HEAD_LIFT + HEAD_R : base[1] + 0.6;
+      tags.push({ key: `a${a.id}`, at: [base[0], top + 0.12, base[2]], name: a.name, color });
+    }
+  }
+  if (display.props) {
+    for (const p of tel?.props ?? []) {
+      if (!p.tracked) continue;
+      const at = p3(p.pos);
+      tags.push({ key: `p${p.name}`, at: [at[0] + 0.06, at[1] + 0.06, at[2]], name: p.name });
+    }
+  }
+  tagAt.current = new Map(tags.map((t) => [t.key, t.at]));
+
   return (
     <div className="relative min-h-0 flex-1 overflow-hidden bg-linear-to-b from-raised to-well" onDoubleClick={recenter}>
       <Canvas flat dpr={[1, 2]} gl={{ antialias: true, alpha: true }}>
         <Director rig={rig} view={view} />
         <Meters gizmo={gizmo} fps={fps} />
+        <Tags layer={tagLayer} at={tagAt} />
         {display.grid && <Grid rig={rig} view={view} />}
         {shown.map(({ a, color }) => (
-          <ActorRig key={a.id} actor={a} color={color} names={display.names} fingers={display.fingers} />
+          <ActorRig key={a.id} actor={a} color={color} fingers={display.fingers} />
         ))}
         {display.props && <Props props={tel?.props ?? []} />}
       </Canvas>
+
+      <div ref={tagLayer} className="pointer-events-none absolute inset-0 overflow-hidden">
+        {tags.map((t) => (
+          <div key={t.key} data-tag={t.key} className="absolute top-0 left-0" style={HIDDEN}>
+            {t.color ? (
+              <div className="flex -translate-x-1/2 -translate-y-1/2 items-center gap-1.5 rounded-md border border-line-strong bg-menu/85 px-1.5 py-px text-xs font-medium whitespace-nowrap text-fg">
+                <span className="size-1.5 rounded-full" style={{ background: t.color }} />
+                {t.name}
+              </div>
+            ) : (
+              <div className="text-xs whitespace-nowrap text-fg-3">{t.name}</div>
+            )}
+          </div>
+        ))}
+      </div>
 
       <div className="pointer-events-none absolute top-3.5 left-4 z-10 space-y-2">
         <div className="text-sm font-medium text-fg-2">{VIEWS.find((x) => x.v === view)!.hud}</div>
@@ -192,6 +235,9 @@ export default function Viewer() {
     </div>
   );
 }
+
+// Tags가 매 프레임 visibility를 바꾼다. 같은 객체를 줘야 리렌더 때 React가 다시 숨기지 않는다
+const HIDDEN = { visibility: "hidden" } as const;
 
 const AXES = [
   { label: "X", dir: new Vector3(1, 0, 0), color: TOKENS.axisX, neg: false },
@@ -405,6 +451,24 @@ function Meters({ gizmo, fps }: { gizmo: RefObject<SVGSVGElement | null>; fps: R
   return null;
 }
 
+// 이름표 위치. drei의 <Html>은 페이지를 떠날 때마다 removeChild 오류를 내서 DOM에 직접 쓴다
+function Tags({ layer, at }: { layer: RefObject<HTMLDivElement | null>; at: RefObject<Map<string, Vec3>> }) {
+  const v = useMemo(() => new Vector3(), []);
+  useFrame(({ camera, size }) => {
+    const el = layer.current;
+    if (!el) return;
+    for (const tag of el.children as HTMLCollectionOf<HTMLElement>) {
+      const p = at.current.get(tag.dataset.tag ?? "");
+      if (p) v.set(p[0], p[1], p[2]).project(camera);
+      // 카메라 뒤쪽이면 숨김
+      const on = !!p && v.z > -1 && v.z < 1;
+      tag.style.visibility = on ? "visible" : "hidden";
+      if (on) tag.style.transform = `translate3d(${(((v.x + 1) / 2) * size.width).toFixed(1)}px,${(((1 - v.y) / 2) * size.height).toFixed(1)}px,0)`;
+    }
+  });
+  return null;
+}
+
 // 자유/위 시점은 바닥 격자, 정면/측면은 DCC 툴처럼 액터 뒤에 세운 격자
 function Grid({ rig, view }: { rig: Rig; view: View }) {
   const mesh = useRef<Mesh>(null);
@@ -442,7 +506,6 @@ function Grid({ rig, view }: { rig: Rig; view: View }) {
   return <mesh ref={mesh} geometry={geo} material={mat} renderOrder={-1} />;
 }
 
-const JOINTS = jointMaterial(6);
 const HEAD_LIFT = 0.08;
 const HEAD_R = 0.1;
 const CIRCLE: Vec3[] = Array.from({ length: 41 }, (_, i) => {
@@ -453,22 +516,30 @@ const CIRCLE: Vec3[] = Array.from({ length: 41 }, (_, i) => {
 function Joints({ points }: { points: Vec3[] }) {
   const gl = useThree((s) => s.gl);
   const geo = useMemo(() => new BufferGeometry(), []);
-  useEffect(() => () => geo.dispose(), [geo]);
+  // 모듈에 하나 두고 돌려 쓰면 안 됨. 렌더러가 material에 dispose 리스너를 걸어서,
+  // 뷰를 열 때마다 예전 렌더러와 캔버스가 거기 매달려 남는다
+  const mat = useMemo(() => jointMaterial(6), []);
+  useEffect(
+    () => () => {
+      geo.dispose();
+      mat.dispose();
+    },
+    [geo, mat],
+  );
   useLayoutEffect(() => {
     geo.setAttribute("position", new BufferAttribute(new Float32Array(points.flat()), 3));
     geo.computeBoundingSphere();
-    JOINTS.uniforms.uSize.value = 6 * gl.getPixelRatio();
-  }, [points, geo, gl]);
-  return <points geometry={geo} material={JOINTS} renderOrder={3} />;
+    mat.uniforms.uSize.value = 6 * gl.getPixelRatio();
+  }, [points, geo, mat, gl]);
+  return <points geometry={geo} material={mat} renderOrder={3} />;
 }
 
-function ActorRig({ actor, color, names, fingers }: { actor: ActorTelemetry; color: string; names: boolean; fingers: boolean }) {
+function ActorRig({ actor, color, fingers }: { actor: ActorTelemetry; color: string; fingers: boolean }) {
   const sk = actor.skeleton!;
   const body = sk.segments.filter((s) => !s.finger).flatMap((s) => [p3(s.from), p3(s.to)]);
   const hand = fingers ? sk.segments.filter((s) => s.finger).flatMap((s) => [p3(s.from), p3(s.to)]) : [];
   const head = sk.head ? p3(sk.head) : null;
   const hips = sk.hips ? p3(sk.hips) : null;
-  const top = head ? head[1] + HEAD_LIFT + HEAD_R : hips ? hips[1] + 0.6 : null;
   return (
     <group>
       {body.length > 0 && <Line points={body} segments color={color} lineWidth={2.25} renderOrder={2} />}
@@ -494,14 +565,6 @@ function ActorRig({ actor, color, names, fingers }: { actor: ActorTelemetry; col
           opacity={0.6}
         />
       )}
-      {names && top != null && (head ?? hips) && (
-        <Html position={[(head ?? hips)![0], top + 0.12, (head ?? hips)![2]]} center zIndexRange={[10, 0]} pointerEvents="none">
-          <div className="flex items-center gap-1.5 rounded-md border border-line-strong bg-menu/85 px-1.5 py-px text-xs font-medium whitespace-nowrap text-fg">
-            <span className="size-1.5 rounded-full" style={{ background: color }} />
-            {actor.name}
-          </div>
-        </Html>
-      )}
     </group>
   );
 }
@@ -524,9 +587,6 @@ function Props({ props }: { props: Telemetry["props"] }) {
             <Billboard>
               <Line points={DIAMOND} color={TOKENS.fg3} lineWidth={1.5} />
             </Billboard>
-            <Html position={[0.06, 0.06, 0]} zIndexRange={[10, 0]} pointerEvents="none">
-              <div className="text-xs whitespace-nowrap text-fg-3">{p.name}</div>
-            </Html>
           </group>
         ))}
     </>
