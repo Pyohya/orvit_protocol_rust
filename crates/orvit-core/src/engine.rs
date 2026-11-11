@@ -47,6 +47,8 @@ pub enum Command {
     StartRecording(RecordRequest),
     StopRecording(Option<Sender<SessionResult>>),
     Shutdown,
+    #[cfg(test)]
+    Panic,
 }
 
 #[derive(Debug, Clone)]
@@ -134,13 +136,13 @@ struct ActorRt {
     body: Option<BodyPose>,
     body_at: Option<Instant>,
     body_rate: Rate,
-    last_body_send: Option<Instant>,
+    body_pace: Pace,
     /// Indexed by output side (0 = left, 1 = right).
     hands: [HandState; 2],
     face: Option<FaceFrame>,
     face_at: Option<Instant>,
     face_rate: Rate,
-    last_face_send: Option<Instant>,
+    face_pace: Pace,
     frames_sent: u64,
     last_vrchat: Option<Instant>,
     /// A take is playing to one of `targets`.
@@ -157,12 +159,12 @@ impl ActorRt {
             body: None,
             body_at: None,
             body_rate: Rate::default(),
-            last_body_send: None,
+            body_pace: Pace::default(),
             hands: Default::default(),
             face: None,
             face_at: None,
             face_rate: Rate::default(),
-            last_face_send: None,
+            face_pace: Pace::default(),
             frames_sent: 0,
             last_vrchat: None,
         }
@@ -245,6 +247,10 @@ struct Engine {
     /// The take also sends to a prop output.
     props_on_playback: bool,
     rec: Option<RecordingRt>,
+    /// Takes being saved after their recording stopped.
+    saving: Vec<JoinHandle<()>>,
+    /// Panics caught in [`Engine::run`].
+    faults: u64,
     start: Instant,
     telemetry: Arc<RwLock<Telemetry>>,
     last_publish: Instant,
@@ -280,6 +286,8 @@ impl Engine {
             playback: None,
             props_on_playback: false,
             rec: None,
+            saving: Vec::new(),
+            faults: 0,
             start: Instant::now(),
             telemetry,
             last_publish: Instant::now(),
@@ -288,35 +296,59 @@ impl Engine {
 
     fn run(&mut self, events: Receiver<SourceEvent>, commands: Receiver<Command>) {
         loop {
-            let now = Instant::now();
-            let mut deadline = self.last_publish + TELEMETRY_INTERVAL;
-            if let Some(r) = &self.rec {
-                deadline = deadline.min(r.next_tick);
-            }
-            let timeout = deadline.saturating_duration_since(now);
-            select! {
-                recv(events) -> ev => match ev {
-                    Ok(ev) => self.on_event(ev),
-                    Err(_) => break,
-                },
-                recv(commands) -> cmd => match cmd {
-                    Ok(Command::Shutdown) | Err(_) => break,
-                    Ok(cmd) => self.on_command(cmd),
-                },
-                default(timeout) => {}
-            }
-            let now = Instant::now();
-            if self.rec.as_ref().is_some_and(|r| now >= r.next_tick) {
-                self.record_tick(now);
-            }
-            if now >= self.last_publish + TELEMETRY_INTERVAL {
-                self.last_publish = now;
-                self.publish(now);
+            // a panic would end the thread and every output with it; drop the one event
+            let step = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| self.step(&events, &commands)));
+            match step {
+                Ok(true) => {}
+                Ok(false) => break,
+                Err(p) => {
+                    self.faults += 1;
+                    if self.faults == 1 || self.faults % 1000 == 0 {
+                        let msg = p
+                            .downcast_ref::<String>()
+                            .cloned()
+                            .or_else(|| p.downcast_ref::<&str>().map(|s| s.to_string()))
+                            .unwrap_or_else(|| "panic".into());
+                        tracing::error!("엔진 내부 오류가 났지만 계속 실행해요 ({}번째): {msg}", self.faults);
+                    }
+                }
             }
         }
-        if self.rec.is_some() {
-            let _ = self.stop_recording();
+        self.stop_recording(None);
+        // a take still being compressed would be cut off at process exit
+        for h in self.saving.drain(..) {
+            let _ = h.join();
         }
+    }
+
+    /// One turn of the loop. `false` = stop.
+    fn step(&mut self, events: &Receiver<SourceEvent>, commands: &Receiver<Command>) -> bool {
+        let now = Instant::now();
+        let mut deadline = self.last_publish + TELEMETRY_INTERVAL;
+        if let Some(r) = &self.rec {
+            deadline = deadline.min(r.next_tick);
+        }
+        let timeout = deadline.saturating_duration_since(now);
+        select! {
+            recv(events) -> ev => match ev {
+                Ok(ev) => self.on_event(ev),
+                Err(_) => return false,
+            },
+            recv(commands) -> cmd => match cmd {
+                Ok(Command::Shutdown) | Err(_) => return false,
+                Ok(cmd) => self.on_command(cmd),
+            },
+            default(timeout) => {}
+        }
+        let now = Instant::now();
+        if self.rec.as_ref().is_some_and(|r| now >= r.next_tick) {
+            self.record_tick(now);
+        }
+        if now >= self.last_publish + TELEMETRY_INTERVAL {
+            self.last_publish = now;
+            self.publish(now);
+        }
+        true
     }
 
     // -----------------------------------------------------------------------------------
@@ -476,13 +508,10 @@ impl Engine {
                 self.mark_playback();
             }
             Command::StartRecording(req) => self.start_recording(req),
-            Command::StopRecording(reply) => {
-                let res = self.stop_recording();
-                if let (Some(tx), Some(res)) = (reply, res) {
-                    let _ = tx.send(res);
-                }
-            }
+            Command::StopRecording(reply) => self.stop_recording(reply),
             Command::Shutdown => {}
+            #[cfg(test)]
+            Command::Panic => panic!("test panic"),
         }
     }
 
@@ -557,6 +586,8 @@ impl Engine {
                 continue;
             }
             let mut out = if mirror { mirror_pose(pose) } else { *pose };
+            // a NaN reaching Unity or Warudo breaks the avatar
+            out.sanitize();
             // Glove fingers win over whatever the body system thinks the fingers do.
             for (side, range) in [(0usize, 24..=38u8), (1, 39..=53)] {
                 if a.glove_active(side, at) {
@@ -574,12 +605,9 @@ impl Engine {
             if !live || a.on_playback || a.targets.is_empty() {
                 continue;
             }
-            if let (Some(gap), Some(last)) = (min_gap, a.last_body_send)
-                && at.duration_since(last) < gap
-            {
+            if !a.body_pace.admit(at, min_gap) {
                 continue;
             }
-            a.last_body_send = Some(at);
             a.frames_sent += 1;
 
             let targets = &a.targets;
@@ -636,6 +664,7 @@ impl Engine {
                     *t = math::mirror(*t);
                 }
             }
+            let mask = (0..15).fold(mask, |m, slot| if pose.bones[slot].is_finite() { m } else { m & !(1 << slot) });
             let hs = &mut a.hands[side_index(out_side)];
             hs.pose = Some(pose);
             hs.mask = mask;
@@ -674,7 +703,8 @@ impl Engine {
             let amp = a.cfg.face_amplify;
             let mut out = FaceFrame { values: [0.0; ARKIT_COUNT], head: frame.head };
             for s in 0..ARKIT_COUNT {
-                let v = (frame.values[s] * amp).clamp(0.0, 1.0);
+                let v = frame.values[s] * amp;
+                let v = if v.is_finite() { v.clamp(0.0, 1.0) } else { 0.0 };
                 let dst = if mirror { arkit::mirrored_index(s) } else { s };
                 out.values[dst] = v;
             }
@@ -685,12 +715,9 @@ impl Engine {
             if !live || a.on_playback || a.targets.is_empty() {
                 continue;
             }
-            if let (Some(gap), Some(last)) = (min_gap, a.last_face_send)
-                && at.duration_since(last) < gap
-            {
+            if !a.face_pace.admit(at, min_gap) {
                 continue;
             }
-            a.last_face_send = Some(at);
             let targets = &a.targets;
             let sender = &mut self.sender;
             let mut sink = |d: &[u8]| sender.send(d, targets);
@@ -715,6 +742,9 @@ impl Engine {
             }
             let prop = &mut self.props[i];
             prop.rate.tick(at);
+            if !t.is_finite() {
+                continue;
+            }
             prop.last = Some((PropSample { pos: t.pos, rot: t.rot, tracked: sample.tracked }, at));
             if !live || !sample.tracked || self.prop_targets.is_empty() {
                 continue;
@@ -835,16 +865,29 @@ impl Engine {
         });
     }
 
-    fn stop_recording(&mut self) -> Option<SessionResult> {
-        let rec = self.rec.take()?;
+    /// Ends the recording. Writing the index and compressing the take can take many
+    /// seconds for a long one, so that happens on its own thread while output goes on;
+    /// `reply` gets the result when the files are done. Nothing is sent to `reply` when
+    /// no recording is running.
+    fn stop_recording(&mut self, reply: Option<Sender<SessionResult>>) {
+        let Some(rec) = self.rec.take() else { return };
         let duration = rec.started.elapsed().as_secs_f64() * 1000.0;
-        let _ = rec.writer.tx.send(WriterMsg::Finish { duration_ms: duration });
-        let res = rec.writer.join();
-        for e in &res.errors {
-            tracing::error!("녹화 오류: {e}");
+        let (writer, name) = (rec.writer, rec.name);
+        tracing::info!("녹화 '{name}'을(를) 멈췄어요. 파일을 저장하는 중이에요");
+        let save = move || {
+            let _ = writer.tx.send(WriterMsg::Finish { duration_ms: duration });
+            let res = writer.join();
+            tracing::info!("녹화 '{name}'을(를) 저장했어요: 파일 {}개, {}", res.files.len(), res.folder.display());
+            if let Some(tx) = reply {
+                let _ = tx.send(res);
+            }
+        };
+        self.saving.retain(|h| !h.is_finished());
+        match std::thread::Builder::new().name("orvit-rec-save".into()).spawn(save) {
+            Ok(h) => self.saving.push(h),
+            // The writer still finishes the files by itself once its channel closes.
+            Err(e) => tracing::error!("녹화 저장 스레드를 시작하지 못했어요: {e}"),
         }
-        tracing::info!("녹화 '{}'을(를) 저장했어요: 파일 {}개, {}", rec.name, res.files.len(), res.folder.display());
-        Some(res)
     }
 
     fn record_tick(&mut self, now: Instant) {
@@ -1059,7 +1102,7 @@ impl Engine {
                 elapsed_s: now.duration_since(r.started).as_secs_f32(),
                 frames: r.frames,
                 actors: r.slots.iter().map(|s| s.actor_id).collect(),
-                last_error: r.error.clone(),
+                last_error: r.error.clone().or_else(|| r.writer.error.lock().clone()),
             },
             None => RecordingTelemetry::default(),
         };
@@ -1079,6 +1122,7 @@ impl Engine {
             recording,
             face_hz: self.face_rates.iter().map(|(k, r)| (*k, r.hz(now))).collect(),
             subject_hz: self.subject_rates.iter().map(|(k, r)| ((k.backend, k.id), r.hz(now))).collect(),
+            engine_faults: self.faults,
         };
         *self.telemetry.write() = t;
     }
@@ -1088,9 +1132,32 @@ fn push7(v: &mut Vec<f32>, t: Transform) {
     v.extend_from_slice(&[t.pos.x, t.pos.y, t.pos.z, t.rot.x, t.rot.y, t.rot.z, t.rot.w]);
 }
 
+/// Output rate cap. A frame may come up to one interval early as long as the average
+/// stays under the cap: network jitter makes a 60 Hz phone deliver frames 12 ms and
+/// 21 ms apart, and refusing the early ones cut a 60 Hz face down to about 45.
+#[derive(Debug, Clone, Copy, Default)]
+struct Pace {
+    /// When the next frame is due if the stream ran exactly at the cap.
+    due: Option<Instant>,
+}
+
+impl Pace {
+    /// `gap`: interval at the cap, `None` = no cap.
+    fn admit(&mut self, at: Instant, gap: Option<Duration>) -> bool {
+        let Some(gap) = gap else { return true };
+        let due = self.due.unwrap_or(at);
+        if at + gap < due {
+            return false;
+        }
+        self.due = Some(due.max(at) + gap);
+        true
+    }
+}
+
 fn rate_gap(hz: f32) -> Option<Duration> {
     // Allow 10 % slack so a source at exactly the cap isn't decimated by jitter.
-    (hz > 0.0).then(|| Duration::from_secs_f32(0.9 / hz))
+    // from_secs_f32 panics on an interval too long to represent; treat that as no limit
+    if hz > 0.0 { Duration::try_from_secs_f32(0.9 / hz).ok() } else { None }
 }
 
 fn opposite(s: Side) -> Side {
@@ -1311,7 +1378,18 @@ mod tests {
             });
         }
         let (e, _dir) = engine_with(scene, Settings::default());
+        // Commands and source events arrive on separate channels and `select!` takes
+        // whichever is ready, so wait for the engine to report the change before sending.
+        let tel = e.telemetry();
+        let wait_playback = |active: bool| {
+            let until = Instant::now() + Duration::from_secs(2);
+            while tel.read().playback_active != active {
+                assert!(Instant::now() < until, "playback_active never became {active}");
+                std::thread::sleep(Duration::from_millis(5));
+            }
+        };
         e.send(Command::SetPlayback(Some(vec![SocketAddr::from(([127, 0, 0, 1], pa))])));
+        wait_playback(true);
         let ev = e.events();
         let send = |id| {
             ev.send(SourceEvent::Body {
@@ -1328,11 +1406,9 @@ mod tests {
         assert!(a.recv(&mut buf).is_err(), "actor 0 is held for the take");
 
         e.send(Command::SetPlayback(None));
+        wait_playback(false);
         send(0);
         assert!(!recv_addresses(&a, "/VMC/Ext/Bone/Pos").is_empty(), "actor 0 is live again");
-        let tel = e.telemetry();
-        std::thread::sleep(TELEMETRY_INTERVAL * 2);
-        assert!(!tel.read().playback_active);
         e.shutdown();
     }
 
@@ -1405,6 +1481,201 @@ mod tests {
         assert_eq!(take.header.tracks.bone_names, vec!["Hips", "Spine", "LeftUpperArm"]);
         assert_eq!(take.header.performer_name.as_deref(), Some("Kim"));
         assert!(res.manifest.unwrap().starts_with(dir.path()));
+        e.shutdown();
+    }
+    fn body_actor(id: u32, port: u16) -> Actor {
+        Actor {
+            id,
+            body: Some(BodySource { backend: Backend::Vicon, id, name: String::new() }),
+            outputs: vec![OutputTarget::port(port)],
+            ..Default::default()
+        }
+    }
+
+    fn send_body(e: &EngineHandle, id: u32, pose: BodyPose) {
+        e.events()
+            .send(SourceEvent::Body {
+                subject: SubjectId { backend: Backend::Vicon, id },
+                pose: Box::new(pose),
+                at: Instant::now(),
+            })
+            .unwrap();
+    }
+
+    /// Every float of every message in what arrives within the socket's read timeout.
+    fn recv_floats(s: &UdpSocket) -> Vec<f32> {
+        let mut buf = [0u8; 2048];
+        let mut out = Vec::new();
+        while let Ok(n) = s.recv(&mut buf) {
+            for_each_message(&buf[..n], |m| out.extend(m.args().filter_map(|a| a.ok()).filter_map(|a| a.as_f32())))
+                .unwrap();
+        }
+        out
+    }
+
+    /// Saving a long take takes seconds (the whole file is compressed). Live output must
+    /// keep going meanwhile.
+    #[test]
+    fn stopping_a_recording_does_not_hold_live_output() {
+        let (a, pa) = listener();
+        a.set_read_timeout(Some(Duration::from_millis(300))).unwrap();
+        let mut scene = Scene::default();
+        scene.actors.push(body_actor(0, pa));
+        let (e, _dir) = engine_with(scene, Settings::default());
+        e.send(Command::StartRecording(RecordRequest {
+            name: "slow".into(),
+            actors: vec![],
+            fps: 100.0,
+            tracks: 0,
+            root: None,
+        }));
+        let t0 = Instant::now();
+        while t0.elapsed() < Duration::from_millis(200) {
+            send_body(&e, 0, test_pose());
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        while a.recv(&mut [0u8; 2048]).is_ok() {}
+
+        crate::recording::session::FINALIZE_DELAY_MS.store(1500, std::sync::atomic::Ordering::Relaxed);
+        let (tx, rx) = bounded(1);
+        e.send(Command::StopRecording(Some(tx)));
+        std::thread::sleep(Duration::from_millis(100));
+        send_body(&e, 0, test_pose());
+        let live = a.recv(&mut [0u8; 2048]).is_ok();
+        let saved_already = rx.try_recv().is_ok();
+        let res = rx.recv_timeout(Duration::from_secs(10));
+        crate::recording::session::FINALIZE_DELAY_MS.store(0, std::sync::atomic::Ordering::Relaxed);
+        assert!(!saved_already, "the writer was still busy when the frame went in");
+        assert!(live, "a frame sent while the take was being saved did not come out");
+        let res = res.expect("the take is reported once it is saved");
+        assert!(res.errors.is_empty(), "{:?}", res.errors);
+        assert_eq!(res.files.len(), 1);
+        e.shutdown();
+    }
+
+    /// Closing while a take is still being saved must wait for the file.
+    #[test]
+    fn shutdown_waits_for_a_take_being_saved() {
+        let (_a, pa) = listener();
+        let mut scene = Scene::default();
+        scene.actors.push(body_actor(0, pa));
+        let (e, dir) = engine_with(scene, Settings::default());
+        e.send(Command::StartRecording(RecordRequest {
+            name: "closing".into(),
+            actors: vec![],
+            fps: 100.0,
+            tracks: 0,
+            root: None,
+        }));
+        let t0 = Instant::now();
+        while t0.elapsed() < Duration::from_millis(200) {
+            send_body(&e, 0, test_pose());
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        e.send(Command::StopRecording(None));
+        e.shutdown();
+        let take = dir.path().join("closing").join("Actor_0.orv");
+        assert!(take.exists(), "the take file is complete when shutdown returns");
+        assert!(crate::recording::OrvTake::load(&take).unwrap().len() > 5);
+    }
+
+    /// Whatever a source sends, nothing that isn't a finite number leaves the engine.
+    #[test]
+    fn non_finite_values_are_not_sent() {
+        let (a, pa) = listener();
+        a.set_read_timeout(Some(Duration::from_millis(300))).unwrap();
+        let mut scene = Scene::default();
+        scene.actors.push(Actor { face: Some(3), ..body_actor(0, pa) });
+        let (e, _dir) = engine_with(scene, Settings::default());
+        let mut pose = test_pose();
+        pose.set(HumanBone::Spine, Transform::new(Vec3::NAN, Quat::IDENTITY));
+        pose.set(HumanBone::Chest, Transform::new(Vec3::ZERO, Quat::from_xyzw(f32::NAN, 0.0, 0.0, 1.0)));
+        pose.set(HumanBone::Head, Transform::new(Vec3::new(f32::INFINITY, 0.0, 0.0), Quat::IDENTITY));
+        send_body(&e, 0, pose);
+        let mut f = FaceFrame::default();
+        f.values[0] = f32::NAN;
+        f.values[1] = f32::INFINITY;
+        f.values[2] = 0.5;
+        e.events().send(SourceEvent::Face { device: 3, frame: f, at: Instant::now() }).unwrap();
+        let floats = recv_floats(&a);
+        assert!(floats.len() > 52, "{} floats", floats.len());
+        let bad = floats.iter().filter(|v| !v.is_finite()).count();
+        assert_eq!(bad, 0, "{bad} of {} values sent are not finite", floats.len());
+        e.shutdown();
+    }
+
+    /// A rate limit so small that its interval can't be represented.
+    #[test]
+    fn absurd_rate_limit_does_not_kill_the_engine() {
+        let (a, pa) = listener();
+        a.set_read_timeout(Some(Duration::from_millis(300))).unwrap();
+        let mut scene = Scene::default();
+        scene.actors.push(body_actor(0, pa));
+        let mut settings = Settings::default();
+        settings.output.max_body_rate = 1e-39;
+        settings.output.max_face_rate = 1e-39;
+        let (e, _dir) = engine_with(scene, settings);
+        send_body(&e, 0, test_pose());
+        assert!(!recv_floats(&a).is_empty(), "first frame");
+        std::thread::sleep(Duration::from_millis(50));
+        send_body(&e, 0, test_pose());
+        assert!(!recv_floats(&a).is_empty(), "the engine is still running");
+        e.shutdown();
+    }
+
+    /// Faces sent at `hz` for two seconds, each arriving up to `jitter_ms` early or late
+    /// (a phone on Wi-Fi). Returns how many face frames came out.
+    fn faces_out(hz: f64, jitter_ms: f64, cap: f32) -> usize {
+        let (a, pa) = listener();
+        a.set_read_timeout(Some(Duration::from_millis(300))).unwrap();
+        let mut scene = Scene::default();
+        scene.actors.push(Actor { id: 0, face: Some(3), outputs: vec![OutputTarget::port(pa)], ..Default::default() });
+        let mut settings = Settings::default();
+        settings.output.max_face_rate = cap;
+        let (e, _dir) = engine_with(scene, settings);
+        let t0 = Instant::now() + Duration::from_millis(50);
+        let n = (hz * 2.0) as u64;
+        for i in 0..n {
+            // deterministic jitter, the same every run
+            let j = ((i * 7919) % 100) as f64 / 100.0 * 2.0;
+            let at = t0 + Duration::from_secs_f64(i as f64 / hz + j * jitter_ms / 1000.0);
+            e.events().send(SourceEvent::Face { device: 3, frame: FaceFrame::default(), at }).unwrap();
+        }
+        let mut buf = [0u8; 2048];
+        let mut frames = 0;
+        while let Ok(k) = a.recv(&mut buf) {
+            for_each_message(&buf[..k], |m| frames += (m.address == "/VMC/Ext/Blend/Apply") as usize).unwrap();
+        }
+        e.shutdown();
+        frames
+    }
+
+    /// The face cap defaults to 60 and phones send 60. Frames that arrive a few ms early
+    /// must not be thrown away for it, or the face stutters; a faster stream is still cut.
+    #[test]
+    fn rate_cap_keeps_a_jittery_stream_at_its_own_rate() {
+        let out = faces_out(60.0, 5.0, 60.0);
+        assert!(out >= 114, "60 Hz in with 5 ms jitter: {out} of 120 frames out");
+        let out = faces_out(120.0, 0.0, 60.0);
+        assert!((115..=140).contains(&out), "120 Hz in, capped to 60: {out} frames in 2 s");
+    }
+
+    /// A panic while handling one event must not end the engine: the next frame still
+    /// goes out.
+    #[test]
+    fn engine_survives_a_panic() {
+        let (a, pa) = listener();
+        a.set_read_timeout(Some(Duration::from_millis(300))).unwrap();
+        let mut scene = Scene::default();
+        scene.actors.push(body_actor(0, pa));
+        let (e, _dir) = engine_with(scene, Settings::default());
+        send_body(&e, 0, test_pose());
+        assert!(!recv_floats(&a).is_empty());
+        e.send(Command::Panic);
+        std::thread::sleep(Duration::from_millis(50));
+        send_body(&e, 0, test_pose());
+        assert!(!recv_floats(&a).is_empty(), "output continues after the panic");
+        assert!(e.telemetry().read().engine_faults >= 1);
         e.shutdown();
     }
 }

@@ -24,7 +24,7 @@ use orvit_vmc::HumanBone;
 
 use self::ffi::{Api, MAX_BONES, PoseBuffers, SENSOR_BASE};
 use self::goldilocks::{Goldilocks, RawSkeleton};
-use crate::{Ctx, SourceHandle};
+use crate::{Ctx, Exit, SourceHandle};
 
 pub const NAME: &str = "chingmu";
 
@@ -38,7 +38,10 @@ pub struct ChingMuParams {
 }
 
 pub fn spawn(cfg: ChingMuSettings, params: ChingMuParams, tx: Sender<SourceEvent>) -> SourceHandle {
-    SourceHandle::spawn(NAME, tx, move |ctx| run(ctx, cfg, params))
+    SourceHandle::spawn(NAME, tx, move |ctx| {
+        run(ctx, cfg.clone(), params.clone());
+        Exit::Done
+    })
 }
 
 pub fn address(prefix: &str, ip: &str, port: u16) -> String {

@@ -11,12 +11,12 @@ use orvit_osc::{Arg, for_each_message};
 use orvit_vmc::Side;
 
 use crate::udp::{Recv, bind_hint, bind_listener, recv};
-use crate::{Ctx, SourceHandle};
+use crate::{Ctx, Exit, SourceHandle};
 
 pub const NAME: &str = "fingers";
 
 pub fn spawn(cfg: FingerSettings, tx: Sender<SourceEvent>) -> SourceHandle {
-    SourceHandle::spawn(NAME, tx, move |ctx| run(ctx, cfg))
+    SourceHandle::spawn(NAME, tx, move |ctx| run(ctx, cfg.clone()))
 }
 
 #[derive(Default)]
@@ -28,13 +28,13 @@ struct Performer {
     battery: HashMap<Side, f32>,
 }
 
-fn run(ctx: Ctx, cfg: FingerSettings) {
+fn run(ctx: Ctx, cfg: FingerSettings) -> Exit {
     ctx.status(LinkState::Connecting, format!("UDP {}", cfg.listen_port));
     let sock = match bind_listener(None, cfg.listen_port) {
         Ok(s) => s,
         Err(e) => {
             ctx.status(LinkState::Error(bind_hint(&e, cfg.listen_port)), "");
-            return;
+            return Exit::Done;
         }
     };
     ctx.status(LinkState::Connected, format!("UDP {}에서 받는 중", cfg.listen_port));
@@ -72,7 +72,7 @@ fn run(ctx: Ctx, cfg: FingerSettings) {
             Recv::Idle => continue,
             Recv::Fatal(e) => {
                 ctx.status(LinkState::Error(format!("받기 실패: {e}")), "");
-                return;
+                return Exit::Retry;
             }
         };
         let res = for_each_message(&buf[..n], |m| {
@@ -136,4 +136,5 @@ fn run(ctx: Ctx, cfg: FingerSettings) {
             }
         }
     }
+    Exit::Done
 }

@@ -247,7 +247,10 @@ impl Session<'_> {
 }
 
 pub fn spawn(cfg: ViconSettings, data_dir: PathBuf, tx: Sender<SourceEvent>) -> SourceHandle {
-    SourceHandle::spawn(NAME, tx, move |ctx| run(ctx, cfg, data_dir))
+    SourceHandle::spawn(NAME, tx, move |ctx| {
+        run(ctx, cfg.clone(), data_dir.clone());
+        crate::Exit::Done
+    })
 }
 
 fn run(ctx: Ctx, cfg: ViconSettings, data_dir: PathBuf) {

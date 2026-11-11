@@ -7,6 +7,7 @@
 use std::collections::HashMap;
 use std::net::{IpAddr, Ipv4Addr, SocketAddr, UdpSocket};
 use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant};
 
 use crossbeam_channel::Sender;
@@ -21,7 +22,7 @@ use parking_lot::Mutex;
 use socket2::{Domain, Protocol, Socket, Type};
 
 use crate::udp::{Recv, recv};
-use crate::{Ctx, SourceHandle};
+use crate::{Ctx, Exit, SourceHandle};
 
 pub const NAME: &str = "optitrack";
 
@@ -456,7 +457,7 @@ impl SkelRt {
 // Client
 
 pub fn spawn(cfg: OptiTrackSettings, tx: Sender<SourceEvent>) -> SourceHandle {
-    SourceHandle::spawn(NAME, tx, move |ctx| run(ctx, cfg))
+    SourceHandle::spawn(NAME, tx, move |ctx| run(ctx, cfg.clone()))
 }
 
 /// Lets each frame number through once and in order. UDP can deliver a frame late
@@ -524,12 +525,22 @@ fn data_socket(cfg: &OptiTrackSettings, local: Option<Ipv4Addr>) -> std::io::Res
     Ok(s)
 }
 
-fn run(ctx: Ctx, cfg: OptiTrackSettings) {
+/// Tells the data thread its run is over, also when the run ends in a panic. Without it
+/// a restarted source would get every frame twice, from the old thread and the new one.
+struct Running(Arc<AtomicBool>);
+
+impl Drop for Running {
+    fn drop(&mut self) {
+        self.0.store(false, Ordering::Relaxed);
+    }
+}
+
+fn run(ctx: Ctx, cfg: OptiTrackSettings) -> Exit {
     let server: IpAddr = match cfg.server_ip.trim().parse() {
         Ok(ip) => ip,
         Err(_) => {
             ctx.status(LinkState::Error(format!("Motive IP '{}'가 올바르지 않아요", cfg.server_ip)), "");
-            return;
+            return Exit::Done;
         }
     };
     let local: Option<Ipv4Addr> = cfg.local_ip.trim().parse().ok();
@@ -540,7 +551,7 @@ fn run(ctx: Ctx, cfg: OptiTrackSettings) {
         Ok(s) => s,
         Err(e) => {
             ctx.status(LinkState::Error(format!("명령 소켓을 열지 못했어요: {e}")), "");
-            return;
+            return Exit::Done;
         }
     };
     let data = match data_socket(&cfg, local) {
@@ -552,22 +563,27 @@ fn run(ctx: Ctx, cfg: OptiTrackSettings) {
         }
         Err(e) => {
             ctx.status(LinkState::Error(crate::udp::bind_hint(&e, cfg.data_port)), "multicast");
-            return;
+            return Exit::Done;
         }
     };
 
     let shared = Arc::new(Mutex::new(Shared::default()));
-    let data_thread = data.map(|sock| {
+    let running = Running(Arc::new(AtomicBool::new(true)));
+    let data_thread = data.and_then(|sock| {
         let ctx = ctx.clone();
         let shared = shared.clone();
         let fingers = cfg.fingers;
+        let running = running.0.clone();
         std::thread::Builder::new()
             .name("orvit-natnet-data".into())
             .spawn(move || {
                 let mut buf = vec![0u8; 65_536];
-                while !ctx.stopped() {
-                    if let Recv::Data(n, _) = recv(&sock, &mut buf) {
-                        handle_packet(&ctx, &buf[..n], &shared, fingers);
+                while !ctx.stopped() && running.load(Ordering::Relaxed) {
+                    match recv(&sock, &mut buf) {
+                        Recv::Data(n, _) => handle_packet(&ctx, &buf[..n], &shared, fingers),
+                        Recv::Idle => {}
+                        // don't spin on a socket that keeps failing
+                        Recv::Fatal(_) => std::thread::sleep(Duration::from_millis(50)),
                     }
                 }
             })
@@ -661,15 +677,24 @@ fn run(ctx: Ctx, cfg: OptiTrackSettings) {
             });
         }
 
-        if let Recv::Data(n, from) = recv(&cmd, &mut buf)
-            && from.ip() == server
-        {
-            handle_packet(&ctx, &buf[..n], &shared, cfg.fingers);
+        match recv(&cmd, &mut buf) {
+            Recv::Data(n, from) if from.ip() == server => handle_packet(&ctx, &buf[..n], &shared, cfg.fingers),
+            Recv::Data(..) | Recv::Idle => {}
+            Recv::Fatal(_) => std::thread::sleep(Duration::from_millis(50)),
+        }
+        // The data thread only ends early by panicking on a packet; in multicast mode no
+        // frame would arrive any more. Start over.
+        if data_thread.as_ref().is_some_and(|t| t.is_finished()) && !ctx.stopped() {
+            tracing::error!("optitrack: 데이터 수신 스레드가 비정상 종료했어요");
+            ctx.status(LinkState::Error("데이터 수신이 멈췄어요".into()), "");
+            return Exit::Retry;
         }
     }
-    if let Some(Some(t)) = data_thread {
+    drop(running);
+    if let Some(t) = data_thread {
         let _ = t.join();
     }
+    Exit::Done
 }
 
 fn handle_packet(ctx: &Ctx, pkt: &[u8], shared: &Mutex<Shared>, fingers: bool) {

@@ -15,16 +15,18 @@ use orvit_core::face::{FaceProcessor, Rejected, parse_packet};
 use orvit_core::frame::{Discovered, DiscoveredKind, LinkState, SourceEvent};
 
 use crate::udp::{Recv, bind_hint, bind_listener, recv};
-use crate::{Ctx, SourceHandle};
+use crate::{Ctx, Exit, SourceHandle};
 
 pub const NAME: &str = "face";
 const FACEMOTION3D_REQUEST: &[u8] = b"FACEMOTION3D_OtherStreaming";
 const IFACIALMOCAP_REQUEST: &[u8] = b"iFacialMocap_sahuasouryya9218sauhuiayeta91555dy3719";
 const IFACIALMOCAP_PORT: u16 = 49983;
 const REQUEST_INTERVAL: Duration = Duration::from_millis(1500);
+/// A sender silent for this long is forgotten.
+const SENDER_TIMEOUT: Duration = Duration::from_secs(10);
 
 pub fn spawn(cfg: FaceSettings, tx: Sender<SourceEvent>) -> SourceHandle {
-    SourceHandle::spawn(NAME, tx, move |ctx| run(ctx, cfg))
+    SourceHandle::spawn(NAME, tx, move |ctx| run(ctx, cfg.clone(), SENDER_TIMEOUT))
 }
 
 struct Sender_ {
@@ -34,13 +36,13 @@ struct Sender_ {
     dropped: u64,
 }
 
-fn run(ctx: Ctx, cfg: FaceSettings) {
+fn run(ctx: Ctx, cfg: FaceSettings, sender_timeout: Duration) -> Exit {
     ctx.status(LinkState::Connecting, format!("UDP {}", cfg.listen_port));
     let sock = match bind_listener(None, cfg.listen_port) {
         Ok(s) => s,
         Err(e) => {
             ctx.status(LinkState::Error(bind_hint(&e, cfg.listen_port)), "");
-            return;
+            return Exit::Done;
         }
     };
     ctx.status(LinkState::Connected, format!("UDP {}에서 받는 중", cfg.listen_port));
@@ -76,7 +78,21 @@ fn run(ctx: Ctx, cfg: FaceSettings) {
         }
         if now.duration_since(last_discovery) >= Duration::from_secs(1) {
             last_discovery = now;
-            senders.retain(|_, s| now.duration_since(s.last) < Duration::from_secs(10));
+            senders.retain(|ip, s| {
+                let alive = now.duration_since(s.last) < sender_timeout;
+                // A device without a fixed IP goes back to waiting when its sender falls
+                // silent, so the same phone is picked up again under a new address.
+                if !alive
+                    && let Some(id) = s.device
+                    && devices.iter().any(|d| d.id == id && d.ip.trim().is_empty())
+                {
+                    by_ip.remove(ip);
+                    if !free.contains(&id) {
+                        free.push(id);
+                    }
+                }
+                alive
+            });
             let items = senders
                 .iter()
                 .map(|(ip, s)| Discovered {
@@ -96,7 +112,7 @@ fn run(ctx: Ctx, cfg: FaceSettings) {
             Recv::Idle => continue,
             Recv::Fatal(e) => {
                 ctx.status(LinkState::Error(format!("받기 실패: {e}")), "");
-                return;
+                return Exit::Retry;
             }
         };
         let ip = from.ip();
@@ -142,6 +158,7 @@ fn run(ctx: Ctx, cfg: FaceSettings) {
         let frame = proc.process(&parsed, now);
         ctx.emit(SourceEvent::Face { device, frame, at: now });
     }
+    Exit::Done
 }
 
 #[cfg(test)]
@@ -181,5 +198,57 @@ mod tests {
         frames += rx.try_iter().filter(|e| matches!(e, SourceEvent::Face { .. })).count();
         drop(src);
         assert_eq!(frames, 2, "only the two whole packets");
+    }
+
+    /// The listen port is taken: the source must end up saying so.
+    #[test]
+    fn a_busy_port_stays_reported() {
+        let holder = UdpSocket::bind("0.0.0.0:0").unwrap();
+        let port = holder.local_addr().unwrap().port();
+        let cfg = FaceSettings { enabled: true, listen_port: port, ..Default::default() };
+        let (tx, rx) = crossbeam_channel::unbounded();
+        let src = spawn(cfg, tx);
+        let t0 = Instant::now();
+        while !src.is_finished() && t0.elapsed() < Duration::from_secs(2) {
+            std::thread::sleep(Duration::from_millis(10));
+        }
+        let last = rx
+            .try_iter()
+            .filter_map(|e| match e {
+                SourceEvent::Status { state, .. } => Some(state),
+                _ => None,
+            })
+            .last();
+        assert!(matches!(&last, Some(LinkState::Error(e)) if e.contains(&port.to_string())), "{last:?}");
+    }
+
+    /// A phone that comes back with a new address (Wi-Fi reconnect, new DHCP lease) takes
+    /// its device over again once the old address has gone quiet.
+    #[test]
+    fn a_phone_with_a_new_address_is_picked_up_again() {
+        let port = UdpSocket::bind("127.0.0.1:0").unwrap().local_addr().unwrap().port();
+        let mut cfg = FaceSettings { enabled: true, listen_port: port, ..Default::default() };
+        cfg.devices.push(FaceDevice { app: FaceApp::Passive, ..Default::default() });
+        let (tx, rx) = crossbeam_channel::unbounded();
+        let src = SourceHandle::spawn(NAME, tx, move |ctx| run(ctx, cfg.clone(), Duration::from_millis(1200)));
+        let full: String = orvit_vmc::arkit::ARKIT_52.iter().map(|n| format!("{n}&50|")).collect();
+        let faces = |rx: &crossbeam_channel::Receiver<SourceEvent>| {
+            std::thread::sleep(Duration::from_millis(150));
+            rx.try_iter().filter(|e| matches!(e, SourceEvent::Face { .. })).count()
+        };
+        std::thread::sleep(Duration::from_millis(100));
+        let old = UdpSocket::bind("127.0.0.1:0").unwrap();
+        old.send_to(full.as_bytes(), ("127.0.0.1", port)).unwrap();
+        assert_eq!(faces(&rx), 1, "first address");
+        // the same phone from another address, after the old one has been silent a while
+        std::thread::sleep(Duration::from_millis(2500));
+        let new = UdpSocket::bind("127.0.0.2:0").unwrap();
+        for _ in 0..3 {
+            new.send_to(full.as_bytes(), ("127.0.0.1", port)).unwrap();
+            std::thread::sleep(Duration::from_millis(30));
+        }
+        let n = faces(&rx);
+        drop(src);
+        assert_eq!(n, 3, "frames from the new address");
     }
 }

@@ -131,6 +131,8 @@ pub struct Telemetry {
     pub recording: RecordingTelemetry,
     pub face_hz: BTreeMap<u32, f32>,
     pub subject_hz: BTreeMap<(crate::frame::Backend, u32), f32>,
+    /// 엔진이 이벤트 하나를 처리하다 패닉한 횟수. 0이 아니면 버그다
+    pub engine_faults: u64,
 }
 
 /// `BTreeMap` 키로 쓰려고 순서를 매긴 `DiscoveredKind`

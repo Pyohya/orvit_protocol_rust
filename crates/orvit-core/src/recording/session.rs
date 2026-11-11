@@ -2,12 +2,18 @@
 //! a writer thread, so disk stalls never delay live output.
 
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
 use std::thread::JoinHandle;
 use std::time::{Duration, Instant, SystemTime};
 
 use crossbeam_channel::{Receiver, Sender, bounded};
+use parking_lot::Mutex;
 
-use super::orv::{ManifestTrack, OrvHeader, OrvWriter, TakeManifest};
+use super::orv::{ManifestTrack, OrvError, OrvHeader, OrvWriter, TakeManifest};
+
+/// Tests make saving slow with this, the way a long take is.
+#[cfg(test)]
+pub(crate) static FINALIZE_DELAY_MS: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
 
 pub enum WriterMsg {
     Open { slot: usize, path: PathBuf, header: Box<OrvHeader>, port: Option<u16> },
@@ -25,18 +31,28 @@ pub struct SessionResult {
 
 pub struct WriterThread {
     pub tx: Sender<WriterMsg>,
+    /// The first thing that went wrong while writing (disk full, file at its size limit),
+    /// for the screen: the recording itself carries on for the other actors.
+    pub error: Arc<Mutex<Option<String>>>,
     join: Option<JoinHandle<SessionResult>>,
 }
 
 impl WriterThread {
     pub fn spawn(folder: PathBuf, scene: String) -> Self {
+        Self::spawn_limited(folder, scene, super::orv::MAX_TAKE_BYTES)
+    }
+
+    /// `limit`: size at which a take file is full.
+    pub(crate) fn spawn_limited(folder: PathBuf, scene: String, limit: u64) -> Self {
         // Generous queue: a 60 fps take of 8 actors is ~500 messages per second.
         let (tx, rx) = bounded::<WriterMsg>(8192);
+        let error = Arc::new(Mutex::new(None));
+        let first = error.clone();
         let join = std::thread::Builder::new()
             .name("orvit-rec-writer".into())
-            .spawn(move || writer_loop(rx, folder, scene))
+            .spawn(move || writer_loop(rx, folder, scene, limit, first))
             .expect("spawn writer thread");
-        Self { tx, join: Some(join) }
+        Self { tx, error, join: Some(join) }
     }
 
     /// Waits for the writer to finalize everything.
@@ -56,12 +72,24 @@ struct Slot {
     performer_id: i64,
     name: String,
     port: Option<u16>,
-    failed: bool,
+    /// The file reached its size limit; later frames are dropped, what is there is kept.
+    full: bool,
 }
 
-fn writer_loop(rx: Receiver<WriterMsg>, folder: PathBuf, scene: String) -> SessionResult {
+fn writer_loop(
+    rx: Receiver<WriterMsg>,
+    folder: PathBuf,
+    scene: String,
+    limit: u64,
+    first_error: Arc<Mutex<Option<String>>>,
+) -> SessionResult {
     let mut slots: Vec<Option<Slot>> = Vec::new();
     let mut errors = Vec::new();
+    let mut fail = |msg: String| {
+        tracing::error!("녹화 오류: {msg}");
+        first_error.lock().get_or_insert_with(|| msg.clone());
+        errors.push(msg);
+    };
     let mut last_flush = Instant::now();
     let mut duration = 0.0;
     let recorded_at = iso_now();
@@ -81,23 +109,32 @@ fn writer_loop(rx: Receiver<WriterMsg>, folder: PathBuf, scene: String) -> Sessi
                 let performer_id = header.performer_id;
                 let name = header.performer_name.clone().unwrap_or_default();
                 let writer = match OrvWriter::create(&path, *header) {
-                    Ok(w) => Some(w),
+                    Ok(mut w) => {
+                        w.set_limit(limit);
+                        Some(w)
+                    }
                     Err(e) => {
-                        errors.push(format!("{}: {e}", path.display()));
+                        fail(format!("{}: {e}", path.display()));
                         None
                     }
                 };
-                let failed = writer.is_none();
-                slots[slot] = Some(Slot { writer, file, performer_id, name, port, failed });
+                slots[slot] = Some(Slot { writer, file, performer_id, name, port, full: false });
             }
             Some(WriterMsg::Frame { slot, t_ms, mask, body, face, fingers, props }) => {
                 if let Some(Some(s)) = slots.get_mut(slot)
+                    && !s.full
                     && let Some(w) = s.writer.as_mut()
                     && let Err(e) = w.push(t_ms, mask, &body, &face, &fingers, &props)
                 {
-                    errors.push(format!("{}: {e}", s.file));
-                    s.writer = None;
-                    s.failed = true;
+                    if matches!(e, OrvError::TooLarge) {
+                        // what is written so far is intact; finish it as a normal take
+                        s.full = true;
+                        fail(format!("{}: {e}. 여기까지만 저장해요", s.file));
+                    } else {
+                        // disk full or gone: leave the .raw for recovery
+                        fail(format!("{}: {e}", s.file));
+                        s.writer = None;
+                    }
                 }
             }
             Some(WriterMsg::Finish { duration_ms }) => {
@@ -116,15 +153,13 @@ fn writer_loop(rx: Receiver<WriterMsg>, folder: PathBuf, scene: String) -> Sessi
         }
     }
 
+    #[cfg(test)]
+    std::thread::sleep(Duration::from_millis(FINALIZE_DELAY_MS.load(std::sync::atomic::Ordering::Relaxed)));
+
     let mut files = Vec::new();
     let mut tracks = Vec::new();
     for s in slots.into_iter().flatten() {
-        let Some(w) = s.writer else {
-            if s.failed {
-                continue;
-            }
-            continue;
-        };
+        let Some(w) = s.writer else { continue };
         if w.frames() == 0 {
             // Nothing arrived for this actor; don't leave an empty take behind.
             let raw = folder.join(format!("{}.raw", s.file));
@@ -142,7 +177,7 @@ fn writer_loop(rx: Receiver<WriterMsg>, folder: PathBuf, scene: String) -> Sessi
                     vmc_port: s.port,
                 });
             }
-            Err(e) => errors.push(format!("{}: {e}", s.file)),
+            Err(e) => fail(format!("{}: {e}", s.file)),
         }
     }
 
@@ -155,7 +190,7 @@ fn writer_loop(rx: Receiver<WriterMsg>, folder: PathBuf, scene: String) -> Sessi
         match crate::config::save_json(&path, &m) {
             Ok(()) => Some(path),
             Err(e) => {
-                errors.push(e.to_string());
+                fail(e.to_string());
                 None
             }
         }
@@ -209,6 +244,55 @@ pub fn unique_take_folder(root: &Path, name: &str) -> PathBuf {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A take that reaches the format's size limit keeps everything recorded up to it
+    /// as a normal take.
+    #[test]
+    fn a_full_take_is_still_saved() {
+        use crate::recording::orv::{OrvHeader, OrvTake, TRACK_BODY, TrackInfo};
+        let dir = tempfile::tempdir().unwrap();
+        let folder = dir.path().join("long");
+        std::fs::create_dir_all(&folder).unwrap();
+        let w = WriterThread::spawn_limited(folder.clone(), "scene".into(), 4000);
+        let header = OrvHeader {
+            version: 1,
+            fps: 60.0,
+            tracks: TrackInfo { bone_names: vec!["Hips".into()], ..Default::default() },
+            total_frames: 0,
+            duration_ms: 0.0,
+            performer_id: 1,
+            performer_name: Some("Kim".into()),
+            recorded_at: String::new(),
+            meta: None,
+            frame_index_offset: None,
+            data_end_offset: None,
+        };
+        w.tx.send(WriterMsg::Open { slot: 0, path: folder.join("Kim_1.orv"), header: Box::new(header), port: None })
+            .unwrap();
+        for i in 0..500 {
+            let frame = WriterMsg::Frame {
+                slot: 0,
+                t_ms: i as f64 * 16.0,
+                mask: TRACK_BODY,
+                body: vec![0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0],
+                face: vec![],
+                fingers: vec![],
+                props: vec![],
+            };
+            w.tx.send(frame).unwrap();
+        }
+        w.tx.send(WriterMsg::Finish { duration_ms: 8000.0 }).unwrap();
+        let seen = w.error.clone();
+        let res = w.join();
+        assert!(seen.lock().as_deref().is_some_and(|e| e.contains("Kim_1.orv")), "shown while recording");
+        assert_eq!(res.files.len(), 1, "the take up to the limit is kept: {:?}", res.errors);
+        assert!(res.manifest.is_some());
+        assert_eq!(res.errors.len(), 1, "{:?}", res.errors);
+        let take = OrvTake::load(&res.files[0]).unwrap();
+        assert!(take.len() > 50 && take.len() < 500, "{} frames", take.len());
+        assert!(!take.recovered);
+        assert!(!folder.join("Kim_1.orv.raw").exists());
+    }
 
     #[test]
     fn civil_dates() {

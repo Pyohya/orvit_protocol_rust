@@ -193,6 +193,8 @@ fn run(
     let start_ms = rts.iter().filter(|t| !t.take.is_empty()).map(|t| t.take.first_ms()).fold(f64::INFINITY, f64::min);
     let end_ms = rts.iter().map(|t| t.take.last_ms()).fold(0.0, f64::max);
     let start_ms = if start_ms.is_finite() { start_ms } else { 0.0 };
+    // clamp panics on an empty range (timestamps out of order)
+    let end_ms = end_ms.max(start_ms);
 
     let mut playing = true;
     let mut finished = false;
@@ -338,9 +340,12 @@ fn publish(
     }
 }
 
-fn read7(v: &[f32], i: usize) -> (Vec3, Quat) {
+/// `None` when the position isn't a finite number: a take recorded from a glitching
+/// source can hold NaN, and the receiving app must not get it.
+fn read7(v: &[f32], i: usize) -> Option<(Vec3, Quat)> {
     let c = &v[i * 7..i * 7 + 7];
-    (Vec3::new(c[0], c[1], c[2]), crate::math::sane_quat(c[3] as f64, c[4] as f64, c[5] as f64, c[6] as f64))
+    let pos = Vec3::new(c[0], c[1], c[2]);
+    pos.is_finite().then(|| (pos, crate::math::sane_quat(c[3] as f64, c[4] as f64, c[5] as f64, c[6] as f64)))
 }
 
 fn send_frame(
@@ -396,25 +401,28 @@ fn send_frame(
             packer.time(elapsed, &mut sink);
         }
         for (i, name) in t.bones.iter().enumerate() {
-            let (p, q) = read7(body, i);
-            packer.bone(name, p, q, &mut sink);
+            if let Some((p, q)) = read7(body, i) {
+                packer.bone(name, p, q, &mut sink);
+            }
         }
     }
     for (i, name) in t.fingers.iter().enumerate() {
-        if f.fingers.len() >= i * 7 + 7 {
-            let (p, q) = read7(f.fingers, i);
+        if f.fingers.len() >= i * 7 + 7
+            && let Some((p, q)) = read7(f.fingers, i)
+        {
             packer.bone(name, p, q, &mut sink);
         }
     }
     for (i, name) in t.props.iter().enumerate() {
-        if f.props.len() >= i * 7 + 7 {
-            let (p, q) = read7(f.props, i);
+        if f.props.len() >= i * 7 + 7
+            && let Some((p, q)) = read7(f.props, i)
+        {
             packer.tracker(name, p, q, &mut sink);
         }
     }
     if !f.face.is_empty() {
         for (i, name) in t.blends.iter().enumerate() {
-            if let Some(v) = f.face.get(i) {
+            if let Some(v) = f.face.get(i).filter(|v| v.is_finite()) {
                 packer.blend(name, *v, &mut sink);
             }
         }

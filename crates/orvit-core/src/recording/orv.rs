@@ -253,7 +253,12 @@ pub struct OrvWriter {
     first_ms: Option<f64>,
     last_ms: f64,
     scratch: Vec<u8>,
+    /// Frames must start at or below this offset.
+    limit: u64,
 }
+
+/// Frame offsets in the index are u32.
+pub const MAX_TAKE_BYTES: u64 = u32::MAX as u64;
 
 impl OrvWriter {
     /// Creates `<path>.raw` and writes the header. The final `.orv` appears on finalize.
@@ -293,7 +298,13 @@ impl OrvWriter {
             first_ms: None,
             last_ms: 0.0,
             scratch: Vec::with_capacity(4096),
+            limit: MAX_TAKE_BYTES,
         })
+    }
+
+    /// Lowers the size limit (tests; the format's own limit is [`MAX_TAKE_BYTES`]).
+    pub fn set_limit(&mut self, bytes: u64) {
+        self.limit = bytes.min(MAX_TAKE_BYTES);
     }
 
     pub fn header(&self) -> &OrvHeader {
@@ -319,7 +330,7 @@ impl OrvWriter {
         debug_assert!(mask & TRACK_FACE == 0 || face.len() == t.blendshape_names.len());
         debug_assert!(mask & TRACK_FINGERS == 0 || fingers.len() == t.finger_bone_names.len() * 7);
         debug_assert!(mask & TRACK_PROPS == 0 || props.len() == t.prop_names.len() * 7);
-        if self.pos > u32::MAX as u64 {
+        if self.pos > self.limit {
             return Err(OrvError::TooLarge);
         }
         self.scratch.clear();
