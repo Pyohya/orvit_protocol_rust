@@ -50,7 +50,6 @@ export default function Props() {
   const props = settings.props.props;
   const list = trackers(tel);
   const current = props.find((p) => p.id === selected) ?? props[0] ?? null;
-  const tracked = props.filter((p) => tel?.props.some((t) => t.name === p.name && t.tracked)).length;
   const free = list.filter((t) => !props.some((p) => same(p.source, t.src)));
 
   const add = (src: Source | null) => {
@@ -61,7 +60,7 @@ export default function Props() {
 
   return (
     <div className="flex min-h-0 flex-1 flex-col">
-      <PageHeader title="소품" sub={props.length ? `${props.length}개 · 추적 중 ${tracked}개` : undefined}>
+      <PageHeader title="소품">
         <label className="mr-2 flex cursor-pointer items-center gap-2 text-sm text-fg-3" title="끄면 소품을 하나도 보내지 않아요">
           모두 보내기
           <Switch checked={settings.props.enabled} onChange={(v) => editSettings((s) => void (s.props.enabled = v))} label="소품 모두 보내기" />

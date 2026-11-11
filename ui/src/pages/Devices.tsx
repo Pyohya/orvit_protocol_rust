@@ -5,7 +5,7 @@ import { Info, RotateCw } from "lucide-react";
 import { PageHeader } from "../screens/Workspace";
 import { api } from "../lib/api";
 import { errText, useApp } from "../lib/store";
-import { DEVICES, type DeviceKind, type DeviceKey, address, discovered, enabled, health, rate, statusText, summary } from "../lib/devices";
+import { DEVICES, type DeviceKind, type DeviceKey, address, discovered, enabled, health, rate, statusText } from "../lib/devices";
 import type { Settings, Telemetry } from "../lib/types";
 import { hz, rateClass } from "../lib/format";
 import { Button, cx, type Health, StatusDot, Switch } from "../components/ui";
@@ -29,10 +29,9 @@ export default function Devices() {
   }, []);
   if (!settings) return <PageHeader title="입력 장치" />;
   const sel = DEVICES.find((d) => d.key === focusDevice) ?? DEVICES[0];
-  const sum = summary(settings, tel);
   return (
     <div className="flex min-h-0 flex-1 flex-col">
-      <PageHeader title="입력 장치" sub={`${sum.on}개 켜짐 · ${sum.live}개 수신 중`} />
+      <PageHeader title="입력 장치" />
       <div className="flex min-h-0 flex-1">
         <div className="min-w-0 flex-1 space-y-6 overflow-y-auto px-3 pt-4 pb-10">
           {GROUPS.map((g) => (

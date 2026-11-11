@@ -1,15 +1,15 @@
-// 액터 페이지. 왼쪽 목록, 가운데 매핑 그림과 입력 소스, 오른쪽 출력/보정
+// 액터 페이지. 왼쪽 목록, 가운데 매핑 그림, 오른쪽 출력/보정
 
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
-import { Check, GripVertical, Plus, Rotate3d, TriangleAlert, X } from "lucide-react";
+import { Check, Plus, Rotate3d, TriangleAlert, X } from "lucide-react";
 import { PageHeader } from "../screens/Workspace";
 import { useApp } from "../lib/store";
 import { api } from "../lib/api";
 import { hz, rateClass } from "../lib/format";
 import { type Actor, type Backend, BACKEND_LABEL, type BodySource, type Settings, type Telemetry } from "../lib/types";
-import { Button, cx, Field, type Health, IconButton, Input, NumberInput, Section, Select, StatusDot, Switch } from "../components/ui";
+import { Button, cx, Field, type Health, IconButton, Input, NumberInput, Section, Segmented, Select, StatusDot, Switch } from "../components/ui";
 import { ActorArt } from "../components/art";
-import { actorColor, Popover, PopItem, Range } from "./actors-parts";
+import { actorColor, Popover, PopItem, Range, Swatch } from "./actors-parts";
 import bodyImg from "../assets/body.png";
 
 // 슬롯, 소스
@@ -40,7 +40,6 @@ interface Sources {
 }
 
 const srcKey = (s: Src) => (s.kind === "body" ? `body:${s.body.backend}:${s.body.id}` : `${s.kind}:${s.id}`);
-const accepts = (slot: Slot, s: Src | null) => !!s && SLOT_META[slot].kind === s.kind;
 
 // VMC 입력도 얼굴 데이터가 와서 기기 id를 폰 뒤로 밀어 둔다
 const faceDeviceId = (listener: number) => 10000 + listener;
@@ -170,7 +169,6 @@ export default function Actors() {
   const focusActor = useApp((s) => s.focusActor);
   const editScene = useApp((s) => s.editScene);
   const [selected, setSelected] = useState<number | null>(focusActor);
-  const [dragging, setDragging] = useState<Src | null>(null);
 
   useEffect(() => {
     if (focusActor != null) setSelected(focusActor);
@@ -238,29 +236,17 @@ export default function Actors() {
 
   return (
     <div className="flex min-h-0 flex-1 flex-col">
-      <PageHeader title="액터" sub="소스를 슬롯에 끌어 놓거나 슬롯을 눌러 골라요" />
+      <PageHeader title="액터" />
       <div className="flex min-h-0 flex-1 border-t border-line">
         <ActorList selected={id} onSelect={select} onAdd={add} />
         <div className="flex min-w-0 flex-1 flex-col">
           <Figure
             actor={actor}
             sources={sources}
-            dragging={dragging}
-            onAssign={(slot, s) => edit((a) => assign(a, slot, s))}
-            onClear={(slot) => edit((a) => clear(a, slot))}
-            onBothHands={(g) => edit((a) => setHands(a, g, g))}
-          />
-          <SourceTable
-            actor={actor}
-            sources={sources}
-            onDrag={setDragging}
-            onPick={(s) =>
-              edit((a) => {
-                if (s.kind === "glove") setHands(a, s.id, s.id);
-                else assign(a, s.kind === "body" ? "body" : "face", s);
-              })
-            }
-            onManual={(b) => edit((a) => (a.body = b))}
+            onAssign={(slot, src) => edit((x) => assign(x, slot, src))}
+            onClear={(slot) => edit((x) => clear(x, slot))}
+            onBothHands={(g) => edit((x) => setHands(x, g, g))}
+            onManual={(body) => edit((x) => (x.body = body))}
           />
         </div>
         <Inspector key={id} actor={actor} edit={edit} onDelete={() => (editScene((s) => (s.actors = s.actors.filter((a) => a.id !== id))), select(null))} />
@@ -296,9 +282,9 @@ function ActorList({ selected, onSelect, onAdd }: { selected: number; onSelect(i
               key={a.id}
               title={tip}
               onClick={() => onSelect(a.id)}
-              className={cx("flex h-12 w-full items-center gap-3 rounded-lg pr-3 pl-2.5 text-left transition-colors", sel ? "bg-selected" : "hover:bg-hover")}
+              className={cx("flex h-12 w-full items-center gap-3 rounded-lg px-3 text-left transition-colors", sel ? "bg-selected" : "hover:bg-hover")}
             >
-              <span className="h-7 w-[3px] shrink-0 rounded-full" style={{ background: actorColor(scene, a.id, i) }} />
+              <Swatch color={actorColor(scene, a.id, i)} />
               <span className="min-w-0 flex-1">
                 <span className={cx("block truncate", a.enabled ? "text-fg" : "text-fg-3")}>{a.name}</span>
                 <span className="num block truncate text-xs text-fg-3">
@@ -371,17 +357,17 @@ function leader(fx: number, fy: number, tx: number, ty: number): string {
 function Figure({
   actor,
   sources,
-  dragging,
   onAssign,
   onClear,
   onBothHands,
+  onManual,
 }: {
   actor: Actor;
   sources: Sources;
-  dragging: Src | null;
   onAssign(slot: Slot, s: Src): void;
   onClear(slot: Slot): void;
   onBothHands(glove: number): void;
+  onManual(body: BodySource): void;
 }) {
   const scene = useApp((s) => s.scene)!;
   const settings = useApp((s) => s.settings)!;
@@ -433,16 +419,14 @@ function Figure({
             {SLOTS.map((slot) => {
               const { box, anchor } = L.slots[slot];
               const on = assigned(actor, slot);
-              const drop = accepts(slot, dragging);
               const fromLeft = box.x + box.w / 2 < anchor.x;
               const fx = fromLeft ? box.x + box.w : box.x;
               const fy = box.y + box.h / 2;
-              const stroke = drop ? "var(--color-accent)" : on ? color : "rgb(255 255 255 / 0.16)";
+              const stroke = on ? color : "rgb(255 255 255 / 0.16)";
               return (
-                <g key={slot} opacity={dragging && !drop ? 0.4 : 1}>
-                  <path d={leader(fx, fy, anchor.x, anchor.y)} fill="none" stroke={stroke} strokeWidth={1.25} strokeDasharray={on || drop ? undefined : "3 4"} />
-                  {on && <circle cx={anchor.x} cy={anchor.y} r={7} fill={color} opacity={0.18} />}
-                  <circle cx={anchor.x} cy={anchor.y} r={on ? 3.5 : 3} fill={on || drop ? stroke : "var(--color-card)"} stroke={stroke} strokeWidth={1.25} />
+                <g key={slot}>
+                  <path d={leader(fx, fy, anchor.x, anchor.y)} fill="none" stroke={stroke} strokeWidth={1.25} strokeDasharray={on ? undefined : "3 4"} />
+                  <circle cx={anchor.x} cy={anchor.y} r={on ? 3.5 : 3} fill={on ? stroke : "var(--color-card)"} stroke={stroke} strokeWidth={1.25} />
                 </g>
               );
             })}
@@ -456,13 +440,13 @@ function Figure({
               name={slotSource(settings, tel, actor, slot)}
               rate={slotRate(tel, slot, actor.id)}
               health={slotHealth(tel, actor, slot)}
-              dragging={dragging}
               list={sources[SLOT_META[slot].kind]}
               menuOpen={menu === slot}
               onMenu={(open) => setMenu(open ? slot : null)}
               onHover={(h) => setHover((cur) => (h ? slot : cur === slot ? null : cur))}
               onAssign={(s) => onAssign(slot, s)}
               onClear={() => onClear(slot)}
+              onManual={slot === "body" ? onManual : undefined}
             />
           ))}
           {oneHand != null && (
@@ -478,6 +462,13 @@ function Figure({
   );
 }
 
+const NO_SOURCE: Record<Src["kind"], string> = {
+  body: "감지된 바디가 없어요. 입력 장치에서 ChingMu, OptiTrack, Vicon 또는 VMC 입력을 켜 주세요.",
+  face: "얼굴 기기가 없어요. 입력 장치의 iPhone 얼굴에서 기기를 추가해 주세요.",
+  glove: "감지된 글러브가 없어요. Hand Engine의 OSC 출력을 확인해 주세요.",
+};
+
+// 슬롯 하나. 누르면 그 슬롯에 맞는 소스 목록이 뜬다
 function SlotBox({
   slot,
   box,
@@ -485,13 +476,13 @@ function SlotBox({
   name,
   rate,
   health,
-  dragging,
   list,
   menuOpen,
   onMenu,
   onHover,
   onAssign,
   onClear,
+  onManual,
 }: {
   slot: Slot;
   box: Box;
@@ -499,18 +490,17 @@ function SlotBox({
   name: string | null;
   rate: number;
   health: Health | null;
-  dragging: Src | null;
   list: Source[];
   menuOpen: boolean;
   onMenu(open: boolean): void;
   onHover(h: boolean): void;
   onAssign(s: Src): void;
   onClear(): void;
+  /** 바디 슬롯만: 아직 안 들어오는 대상을 번호로 연결 */
+  onManual?(body: BodySource): void;
 }) {
   const scene = useApp((s) => s.scene)!;
   const ref = useRef<HTMLDivElement>(null);
-  const [over, setOver] = useState(false);
-  const ok = accepts(slot, dragging);
   const meta = SLOT_META[slot];
   // 패널 밖으로 안 나가게 아래쪽은 위로, 오른쪽은 왼쪽으로 연다
   const up = slot === "left" || slot === "right";
@@ -525,36 +515,17 @@ function SlotBox({
       onKeyDown={(e) => (e.key === "Enter" || e.key === " ") && (e.preventDefault(), onMenu(!menuOpen))}
       onMouseEnter={() => onHover(true)}
       onMouseLeave={() => onHover(false)}
-      onDragOver={(e) => {
-        if (!ok) return;
-        e.preventDefault();
-        e.dataTransfer.dropEffect = "link";
-        if (!over) setOver(true);
-      }}
-      onDragLeave={(e) => !e.currentTarget.contains(e.relatedTarget as Node) && setOver(false)}
-      onDrop={(e) => {
-        e.preventDefault();
-        setOver(false);
-        if (dragging && ok) onAssign(dragging);
-      }}
       style={{ left: box.x, top: box.y, width: box.w, height: box.h }}
       className={cx(
-        "group absolute cursor-pointer rounded-lg border px-3.5 py-2.5 transition-[background-color,border-color,opacity] duration-100 outline-none",
+        "group absolute cursor-pointer rounded-lg border px-3.5 py-2.5 transition-[background-color,border-color] duration-100 outline-none",
         "focus-visible:ring-2 focus-visible:ring-accent/40",
-        over
-          ? "border-accent bg-accent/15"
-          : ok
-            ? "border-accent/70 bg-accent/5"
-            : name
-              ? "border-line-strong bg-card hover:bg-raised"
-              : "border-dashed border-white/15 hover:border-white/25 hover:bg-hover",
-        dragging && !ok && "opacity-40",
+        name ? "border-line-strong bg-card hover:bg-raised" : "border-dashed border-white/15 hover:border-white/25 hover:bg-hover",
         menuOpen && "bg-raised",
       )}
     >
       <div className="flex h-4 items-center justify-between text-xs text-fg-3">
         <span>{meta.title}</span>
-        {name && !dragging && (
+        {name && (
           <button
             title="연결 해제 (Delete)"
             aria-label="연결 해제"
@@ -573,21 +544,17 @@ function SlotBox({
             <span className={cx("num text-xs", rateClass(rate))}>{hz(rate)}</span>
           </>
         ) : (
-          <span className={cx("truncate", ok ? "text-accent" : "text-fg-4")}>{ok ? "여기에 놓기" : "소스 지정…"}</span>
+          <span className="truncate text-fg-4">소스 지정…</span>
         )}
       </div>
       {menuOpen && (
         <Popover
           anchor={ref}
           onClose={() => onMenu(false)}
-          className={cx("absolute w-[max(100%,280px)]", onRight ? "right-0" : "left-0", up ? "bottom-full mb-1.5" : "top-full mt-1.5")}
+          className={cx("absolute w-[max(100%,340px)] cursor-default", onRight ? "right-0" : "left-0", up ? "bottom-full mb-1.5" : "top-full mt-1.5")}
         >
           <div className="px-2.5 pt-1.5 pb-1 text-xs text-muted">{meta.title} 소스</div>
-          {list.length === 0 && (
-            <div className="px-2.5 pb-2 text-sm text-fg-3">
-              {meta.kind === "body" ? "감지된 바디가 없어요" : meta.kind === "face" ? "얼굴 기기가 없어요" : "감지된 글러브가 없어요"}
-            </div>
-          )}
+          {list.length === 0 && <div className="px-2.5 pb-2 text-sm break-keep text-fg-3">{NO_SOURCE[meta.kind]}</div>}
           {list.map((s) => {
             const mine = slot === "left" ? gloveLeft(actor) === (s.src as { id: number }).id : slot === "right" ? gloveRight(actor) === (s.src as { id: number }).id : uses(actor, s.src);
             const others = scene.actors.filter((a) => a.id !== actor.id && uses(a, s.src)).map((a) => a.name);
@@ -596,12 +563,18 @@ function SlotBox({
                 key={s.key}
                 icon={mine ? <Check size={14} className="text-accent" /> : <StatusDot health={s.hz > 0.5 ? "live" : "waiting"} />}
                 onClick={() => (onAssign(s.src), onMenu(false))}
-                right={<span className="max-w-[45%] truncate text-xs text-hint">{others.length ? `${others.join(", ")} 사용 중` : s.origin}</span>}
+                right={
+                  <span className="num max-w-[55%] truncate text-xs text-hint">
+                    {s.hz > 0.5 && `${hz(s.hz)} · `}
+                    {others.length ? `${others.join(", ")} 사용 중` : s.origin}
+                  </span>
+                }
               >
                 {s.name}
               </PopItem>
             );
           })}
+          {onManual && <ManualBody onPick={(b) => (onManual(b), onMenu(false))} />}
           {name && (
             <>
               <div className="mx-1 my-1 h-px bg-line" />
@@ -616,103 +589,26 @@ function SlotBox({
   );
 }
 
-// 소스 표
-
-const GRID = "grid grid-cols-[18px_minmax(0,1.3fr)_minmax(0,1fr)_64px_minmax(0,1fr)] items-center gap-x-3";
-
-function SourceTable({
-  actor,
-  sources,
-  onDrag,
-  onPick,
-  onManual,
-}: {
-  actor: Actor;
-  sources: Sources;
-  onDrag(s: Src | null): void;
-  onPick(s: Src): void;
-  onManual(b: BodySource): void;
-}) {
-  const scene = useApp((s) => s.scene)!;
+// 아직 스트리밍하지 않는 서브젝트도 장치와 번호로 연결할 수 있게
+function ManualBody({ onPick }: { onPick(b: BodySource): void }) {
   const [backend, setBackend] = useState<Backend>("chingmu");
-  const [manualId, setManualId] = useState(0);
-  const groups: [string, Source[], string][] = [
-    ["바디", sources.body, "감지된 바디가 없어요. 입력 장치에서 ChingMu, OptiTrack, Vicon 또는 VMC 입력을 켜 주세요."],
-    ["얼굴", sources.face, "얼굴 기기가 없어요. 입력 장치 → iPhone 얼굴에서 기기를 추가해 주세요."],
-    ["글러브", sources.glove, "감지된 글러브가 없어요. Hand Engine의 OSC 출력을 확인해 주세요."],
-  ];
+  const [id, setId] = useState(0);
   return (
-    <section className="flex h-[300px] shrink-0 flex-col border-t border-line">
-      <div className="flex h-12 shrink-0 items-center gap-3 px-6">
-        <h3 className="text-sm font-medium text-muted">입력 소스</h3>
-        <span className="text-xs text-desc">끌어서 슬롯에 놓거나 두 번 눌러 {actor.name}에게 연결해요</span>
-      </div>
-      <div className={cx(GRID, "h-7 shrink-0 px-6 text-xs text-fg-4")}>
-        <span />
-        <span>이름</span>
-        <span>출처</span>
-        <span className="text-right">레이트</span>
-        <span>사용 중</span>
-      </div>
-      <div className="min-h-0 flex-1 overflow-y-auto px-4 pb-3">
-        {groups.map(([title, list, empty]) => (
-          <div key={title} className="pt-2">
-            <div className="flex h-7 items-center gap-2 px-3 text-xs font-medium text-muted">
-              {title}
-              <span className="num font-normal text-fg-4">{list.length}</span>
-            </div>
-            {list.length === 0 && <div className="px-3 pb-1 text-sm text-fg-3">{empty}</div>}
-            {list.map((s) => {
-              const users = scene.actors.filter((a) => uses(a, s.src));
-              return (
-                <div
-                  key={s.key}
-                  draggable
-                  onDragStart={(e) => {
-                    e.dataTransfer.effectAllowed = "link";
-                    e.dataTransfer.setData("application/x-orvit-source", s.key);
-                    onDrag(s.src);
-                  }}
-                  onDragEnd={() => onDrag(null)}
-                  onDoubleClick={() => onPick(s.src)}
-                  title="끌어서 슬롯에 놓기 · 두 번 눌러 연결"
-                  className={cx(GRID, "group h-9 cursor-grab rounded-lg px-3 text-sm transition-colors hover:bg-hover active:cursor-grabbing")}
-                >
-                  <GripVertical size={14} className="text-fg-4 group-hover:text-fg-3" />
-                  <span className="flex min-w-0 items-center gap-2">
-                    <StatusDot health={s.hz > 0.5 ? "live" : "waiting"} />
-                    <span className="truncate text-fg">{s.name}</span>
-                  </span>
-                  <span className="truncate text-fg-3">{s.origin}</span>
-                  <span className={cx("num text-right", rateClass(s.hz))}>{hz(s.hz)}</span>
-                  <span className="flex min-w-0 items-center gap-1.5 truncate text-fg-2">
-                    {users.length === 0 && <span className="text-fg-4">—</span>}
-                    {users.map((a, i) => (
-                      <span key={a.id} className="flex shrink-0 items-center gap-1.5">
-                        <span className="size-1.5 rounded-full" style={{ background: actorColor(scene, a.id) }} />
-                        <span className={cx(a.id === actor.id && "text-fg")}>{a.name}</span>
-                        {i < users.length - 1 && <span className="text-fg-4">,</span>}
-                      </span>
-                    ))}
-                  </span>
-                </div>
-              );
-            })}
-          </div>
-        ))}
-        {/* 아직 안 들어오는 대상도 id로 매핑할 수 있게 */}
-        <div className="mt-3 flex flex-wrap items-center gap-2 px-3 pt-3">
-          <span className="mr-1 text-sm text-fg-3">바디 직접 지정</span>
-          <Select value={backend} options={BACKENDS.map((b) => [b, BACKEND_LABEL[b]] as [Backend, string])} onChange={setBackend} />
-          <span className="text-sm text-fg-3">#</span>
-          <NumberInput value={manualId} min={0} max={9999} onChange={setManualId} className="w-16" />
-          <Button size="md" onClick={() => onManual({ backend, id: manualId })}>
+    // 슬롯 상자가 Enter와 Space로 목록을 여닫아서, 여기서 치는 키는 올려 보내지 않는다
+    <div onKeyDown={(e) => e.stopPropagation()}>
+      <div className="mx-1 my-1 h-px bg-line" />
+      <div className="px-2.5 pt-1 pb-2">
+        <div className="pb-1.5 text-xs text-muted">아직 안 들어오는 대상은 번호로 연결</div>
+        <Segmented size="sm" value={backend} options={BACKENDS.map((b) => [b, BACKEND_LABEL[b]] as [Backend, string])} onChange={setBackend} />
+        <div className="mt-2 flex items-center gap-2">
+          <span className="text-sm text-hint">#</span>
+          <NumberInput value={id} min={0} max={9999} onChange={setId} className="w-16" />
+          <Button size="sm" onClick={() => onPick({ backend, id })}>
             바디에 연결
           </Button>
-          <span className="text-xs text-desc">아직 스트리밍하지 않는 서브젝트도 번호로 연결할 수 있어요</span>
         </div>
       </div>
-    </section>
+    </div>
   );
 }
 
@@ -763,7 +659,7 @@ function Inspector({ actor, edit, onDelete }: { actor: Actor; edit(f: (a: Actor)
   return (
     <aside className="w-[340px] shrink-0 overflow-y-auto border-l border-line">
       <div className="flex h-14 items-center gap-2.5 pr-3 pl-6">
-        <span className="size-2.5 shrink-0 rounded-full" style={{ background: actorColor(scene, actor.id) }} />
+        <Swatch color={actorColor(scene, actor.id)} />
         <h2 className="min-w-0 flex-1 truncate text-base font-semibold">{actor.name || "이름 없음"}</h2>
         <IconButton label="3D 뷰에서 보기" onClick={() => (useApp.setState({ focusActor: actor.id }), setPage("viewer"))}>
           <Rotate3d size={16} />

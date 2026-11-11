@@ -6,18 +6,19 @@ import { ArrowUpCircle, ExternalLink } from "lucide-react";
 import { api } from "../lib/api";
 import { hasUpdate, skipVersion, useUpdate } from "../lib/update";
 import { Popover } from "../pages/actors-parts";
-import { Button } from "./ui";
+import { Button, cx } from "./ui";
 
 // 이번 실행 동안만 숨기기
 let laterFor: string | null = null;
 
-export function SidebarVersion({ version }: { version?: string }) {
+// rail: 사이드바를 접었을 때. 새 버전이 있을 때만 아이콘 하나가 남는다
+export function SidebarVersion({ version, rail }: { version?: string; rail?: boolean }) {
   const status = useUpdate((s) => s.status);
   const [open, setOpen] = useState(false);
   const [, rerender] = useState(0);
   const btn = useRef<HTMLButtonElement>(null);
   if (!hasUpdate(status) || laterFor === status.latest.version) {
-    return <div className="mt-3 px-2 text-xs text-fg-4">v{version ?? status?.current}</div>;
+    return rail ? null : <div className="mt-3 px-2 text-xs text-fg-4">v{version ?? status?.current}</div>;
   }
   const r = status.latest;
   const date = r.published_at ? new Date(r.published_at).toLocaleDateString("ko-KR", { month: "long", day: "numeric" }) : null;
@@ -27,13 +28,18 @@ export function SidebarVersion({ version }: { version?: string }) {
       <button
         ref={btn}
         onClick={() => setOpen((o) => !o)}
-        className="flex h-8 w-full items-center gap-2 rounded-lg px-2 text-left transition-colors duration-100 hover:bg-hover"
+        title={rail ? `업데이트 가능 ${status.current} → ${r.version}` : undefined}
+        className={cx("flex h-8 items-center gap-2 rounded-lg text-left transition-colors duration-100 hover:bg-hover", rail ? "w-8 justify-center" : "w-full px-2")}
       >
         <ArrowUpCircle size={15} className="shrink-0 text-accent" />
-        <span className="font-medium text-fg-2">업데이트 가능</span>
-        <span className="num ml-auto text-xs text-fg-4">
-          {status.current} → {r.version}
-        </span>
+        {!rail && (
+          <>
+            <span className="font-medium text-fg-2">업데이트 가능</span>
+            <span className="num ml-auto text-xs text-fg-4">
+              {status.current} → {r.version}
+            </span>
+          </>
+        )}
       </button>
       {open && (
         <Popover onClose={() => setOpen(false)} anchor={btn} className="absolute bottom-full left-0 mb-2 w-[300px] p-0">

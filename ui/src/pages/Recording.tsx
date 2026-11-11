@@ -28,7 +28,7 @@ import { duration, shortPath, timecode } from "../lib/format";
 import type { Fx, PlayerStatus, StepMode, Take } from "../lib/types";
 import { Button, Checkbox, cx, Empty, Field, IconButton, Input, Kbd, Section, Segmented, Switch } from "../components/ui";
 import { TakeArt } from "../components/art";
-import { actorColor, Popover, PopItem, Range } from "./actors-parts";
+import { actorColor, Popover, PopItem, Range, Swatch } from "./actors-parts";
 import { CurveView, TimelineHead, useCurves } from "./recording-curves";
 import { AnimDialog, ExportButton, ExportItems } from "./recording-export";
 
@@ -268,7 +268,7 @@ function ActorsPicker() {
                 onChange={(v) => slate.set({ actors: v ? [...chosen, a.id] : chosen.filter((x) => x !== a.id) })}
               >
                 <span className="flex items-center gap-2">
-                  <span className="size-1.5 rounded-full" style={{ background: actorColor(scene, a.id) }} />
+                  <Swatch color={actorColor(scene, a.id)} />
                   {a.name}
                   {!a.enabled && <span className="text-xs text-fg-4">꺼짐</span>}
                 </span>

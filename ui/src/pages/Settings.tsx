@@ -279,7 +279,7 @@ function Import() {
       const ws = await api.workspace();
       useApp.setState({ settings: ws.settings, scene: ws.scene, issues: ws.issues, recordingsDir: ws.recordings_dir });
       await useApp.getState().refreshScenes();
-      toast(`가져오기를 마쳤어요. 씬 ${useApp.getState().scenes.length}개 ✦`, "ok");
+      toast(`가져오기를 마쳤어요. 씬 ${useApp.getState().scenes.length}개`, "ok");
     } catch (e) {
       toast(`가져오지 못했어요: ${errText(e)}`, "error");
     } finally {

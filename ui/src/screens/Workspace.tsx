@@ -11,17 +11,22 @@ import {
   Cpu,
   LayoutGrid,
   LogOut,
+  PanelLeft,
+  Pause,
+  Play,
   ScrollText,
+  Search,
   Settings2,
   Users,
   Rotate3d,
 } from "lucide-react";
 import { api } from "../lib/api";
-import { summary } from "../lib/devices";
+import { DEVICES, summary } from "../lib/devices";
 import { errText, type Page, useApp } from "../lib/store";
 import { timecode } from "../lib/format";
 import { TitleBar } from "../components/chrome";
-import { cx, StatusDot } from "../components/ui";
+import { cx, IconButton, StatusDot } from "../components/ui";
+import { type Command, Palette } from "../components/palette";
 import { Menu, MenuItem } from "./Hub";
 import { useLogs } from "../lib/logs";
 import { useSlate } from "../lib/slate";
@@ -53,6 +58,9 @@ const NAV_BOTTOM: typeof NAV = [
   { page: "settings", label: "설정", icon: <Settings2 size={16} />, key: "9" },
 ];
 
+const SIDE = 228;
+const RAIL = 56;
+
 export function Workspace() {
   const { page, setPage } = useApp();
   const Current = PAGES[page];
@@ -60,6 +68,14 @@ export function Workspace() {
   const back = useRef<Page>("overview");
   if (page !== "settings") back.current = page;
   const leaveSettings = () => setPage(back.current);
+  // 사이드바를 아이콘만 남기고 접는다. 다음에 켜도 그대로
+  const [rail, setRail] = useState(() => localStorage.getItem("orvit.sidebar") === "rail");
+  const toggleRail = () =>
+    setRail((r) => {
+      localStorage.setItem("orvit.sidebar", r ? "full" : "rail");
+      return !r;
+    });
+  const [palette, setPalette] = useState(false);
   useEffect(() => {
     const k = (e: KeyboardEvent) => {
       if (!e.ctrlKey || e.altKey || e.shiftKey) return;
@@ -69,9 +85,16 @@ export function Workspace() {
         e.preventDefault();
         setPage(hit.page);
       }
-      if (e.key.toLowerCase() === "r") {
+      const key = e.key.toLowerCase();
+      if (key === "r") {
         e.preventDefault();
         toggleRecording();
+      } else if (key === "k") {
+        e.preventDefault();
+        setPalette((o) => !o);
+      } else if (key === "b") {
+        e.preventDefault();
+        toggleRail();
       }
     };
     const esc = (e: KeyboardEvent) => {
@@ -86,21 +109,65 @@ export function Workspace() {
     };
   }, [setPage]);
 
+  const settings = page === "settings";
+  const side = settings || !rail ? SIDE : RAIL;
   return (
     <div className="flex h-full flex-col">
       <TitleBar left={<SceneMenu />} right={<TitleControls />} />
-      <ModeBand />
+      <ModeBand side={side} />
       <div className="flex min-h-0 flex-1">
-        {page === "settings" ? <SettingsSidebar onBack={leaveSettings} /> : <Sidebar />}
+        {settings ? <SettingsSidebar onBack={leaveSettings} /> : <Sidebar rail={rail} onRail={toggleRail} onPalette={() => setPalette(true)} />}
         <main className="mr-2 flex min-w-0 flex-1 flex-col overflow-hidden rounded-xl border border-line bg-panel shadow-low">
           <Suspense fallback={null}>
             <Current />
           </Suspense>
         </main>
       </div>
-      <StatusBar />
+      <StatusBar side={side} />
+      {palette && <WorkspacePalette onClose={() => setPalette(false)} toggleRail={toggleRail} rail={rail} />}
     </div>
   );
+}
+
+// 빠른 이동에 나오는 것: 화면, 동작, 액터, 입력 장치, 다른 씬
+function WorkspacePalette({ onClose, toggleRail, rail }: { onClose(): void; toggleRail(): void; rail: boolean }) {
+  const { scene, scenes, sceneName, tel, setPage, switchScene, closeScene } = useApp();
+  const paused = tel?.output_paused ?? false;
+  const recording = tel?.recording.active ?? false;
+  const commands: Command[] = [
+    ...[...NAV, ...NAV_BOTTOM].map((n) => ({ id: `page:${n.page}`, group: "화면", label: n.label, keys: `Ctrl ${n.key}`, icon: n.icon, run: () => setPage(n.page) })),
+    { id: "act:rec", group: "동작", label: recording ? "녹화 정지" : "녹화 시작", keys: "Ctrl R", icon: <span className="size-2 rounded-full bg-rec" />, run: () => void toggleRecording() },
+    {
+      id: "act:pause",
+      group: "동작",
+      label: paused ? "출력 재개" : "출력 일시정지",
+      hint: paused ? undefined : "수신 앱으로 보내는 것만 멈춰요",
+      icon: paused ? <Play size={14} /> : <Pause size={14} />,
+      run: () => void api.setPaused(!paused),
+    },
+    { id: "act:rail", group: "동작", label: rail ? "사이드바 펴기" : "사이드바 접기", keys: "Ctrl B", icon: <PanelLeft size={14} />, run: toggleRail },
+    ...(scene?.actors ?? []).map((a) => ({
+      id: `actor:${a.id}`,
+      group: "액터",
+      label: a.name || "이름 없음",
+      hint: a.enabled ? `:${a.outputs[0]?.port ?? "—"}` : "출력 꺼짐",
+      icon: <Users size={14} />,
+      run: () => useApp.setState({ focusActor: a.id, page: "actors" }),
+    })),
+    ...DEVICES.map((d) => ({
+      id: `dev:${d.key}`,
+      group: "입력 장치",
+      label: d.name,
+      hint: d.protocol,
+      icon: <Cpu size={14} />,
+      run: () => useApp.setState({ focusDevice: d.key, page: "devices" }),
+    })),
+    ...scenes
+      .filter((x) => x.name !== sceneName)
+      .map((x) => ({ id: `scene:${x.name}`, group: "다른 씬 열기", label: x.name, icon: <span className="block size-[14px]" />, run: () => void switchScene(x.name) })),
+    { id: "act:hub", group: "다른 씬 열기", label: "허브로 나가기", icon: <LogOut size={14} />, run: () => void closeScene() },
+  ];
+  return <Palette commands={commands} onClose={onClose} />;
 }
 
 async function toggleRecording() {
@@ -110,7 +177,7 @@ async function toggleRecording() {
       // 긴 테이크는 압축하느라 몇 초 넘게 걸린다
       const slow = setTimeout(() => toast("테이크를 저장하는 중이에요. 송출은 계속돼요", "info"), 1500);
       const r = await api.stopRecording().finally(() => clearTimeout(slow));
-      if (r) toast(`테이크를 저장했어요: 파일 ${r.files}개 ✦`, "ok");
+      if (r) toast(`테이크를 저장했어요: 파일 ${r.files}개`, "ok");
       r?.errors.forEach((e) => toast(e, "error"));
     } else {
       const slate = useSlate.getState();
@@ -152,30 +219,56 @@ function SceneMenu() {
   );
 }
 
+// 녹화 덱: 테이크 이름, 타임코드, 녹화 버튼을 한 줄에. 모캡 프로그램들이 늘 한곳에 두는 것
 function TitleControls() {
   const tel = useApp((s) => s.tel);
   const fps = useApp((s) => s.settings?.recording.fps ?? 60);
+  const slate = useSlate();
   const rec = tel?.recording;
   const paused = tel?.output_paused ?? false;
+  const player = tel?.playback_active ? tel.player : null;
+  // 녹화 중이면 녹화 시간, 재생 중이면 재생 위치
+  const clock = rec?.active ? rec.elapsed_s : player ? (player.position_ms - player.start_ms) / 1000 : 0;
   return (
     <div className="mr-2 flex items-center gap-2">
-      {rec?.active && (
-        <div className="flex items-center gap-2 pr-1">
-          <span className="text-fg-3">{rec.take}</span>
-          <span className="num font-medium text-fg">{timecode(rec.elapsed_s, fps)}</span>
-        </div>
-      )}
-      <button
-        onClick={toggleRecording}
-        title={rec?.active ? "녹화 정지 (Ctrl+R)" : "녹화 시작 (Ctrl+R)"}
+      <div
         className={cx(
-          "flex h-7 items-center gap-2 rounded-full px-3 text-sm font-medium transition-colors",
-          rec?.active ? "bg-rec/15 text-fg shadow-[0_0_0_1px_rgb(243_78_82/0.35)] hover:bg-rec/20" : "bg-fill text-fg-2 shadow-control hover:bg-fill-hover hover:text-fg",
+          "flex h-7 items-center rounded-full transition-colors",
+          rec?.active ? "bg-rec/15 shadow-[0_0_0_1px_rgb(243_78_82/0.35)]" : "bg-fill shadow-control focus-within:shadow-[0_0_0_1px_#5e69d1]",
         )}
       >
-        {rec?.active ? <span className="animate-rec size-2 rounded-[2px] bg-rec" /> : <span className="size-2 rounded-full bg-rec" />}
-        {rec?.active ? "녹화 정지" : "녹화"}
-      </button>
+        {rec?.active ? (
+          <span className="max-w-44 truncate pr-2.5 pl-3 text-sm text-fg-2" title={rec.take}>
+            {rec.take}
+          </span>
+        ) : (
+          <input
+            value={slate.name}
+            onChange={(e) => slate.set({ name: e.target.value })}
+            onKeyDown={(e) => e.key === "Enter" && e.currentTarget.blur()}
+            placeholder="테이크 이름"
+            title="다음 테이크 이름. 비우면 씬 이름과 시각으로 지어요"
+            spellCheck={false}
+            className="h-7 w-36 rounded-l-full bg-transparent pr-2.5 pl-3 text-sm text-fg-2 outline-none placeholder:text-fg-4"
+          />
+        )}
+        <span className="h-3.5 w-px bg-edge" />
+        <span
+          title={rec?.active ? "녹화 시간" : player ? "재생 위치" : "녹화나 재생을 시작하면 흘러요"}
+          className={cx("num px-2.5 text-sm", rec?.active ? "font-medium text-fg" : player ? "text-fg-2" : "text-fg-3")}
+        >
+          {timecode(clock, fps)}
+        </span>
+        <span className="h-3.5 w-px bg-edge" />
+        <button
+          onClick={toggleRecording}
+          title={rec?.active ? "녹화 정지 (Ctrl+R)" : "녹화 시작 (Ctrl+R)"}
+          className="flex h-7 items-center gap-2 rounded-r-full pr-3 pl-2.5 text-sm font-medium text-fg-2 transition-colors hover:bg-white/5 hover:text-fg"
+        >
+          {rec?.active ? <span className="animate-rec size-2 rounded-[2px] bg-rec" /> : <span className="size-2 rounded-full bg-rec" />}
+          {rec?.active ? "정지" : "녹화"}
+        </button>
+      </div>
       <button
         onClick={() => api.setPaused(!paused)}
         title="수신 앱으로 보내는 것을 잠시 멈춰요. 입력은 계속 받아요."
@@ -191,14 +284,14 @@ function TitleControls() {
 }
 
 // 실시간 입력이 아닌 걸 보내는 중일 때 (재생, 일시정지)
-function ModeBand() {
+function ModeBand({ side }: { side: number }) {
   const tel = useApp((s) => s.tel);
   if (!tel?.playback_active && !tel?.output_paused) return null;
   const playing = tel.playback_active;
   const held = tel.actors.filter((a) => a.on_playback).map((a) => a.name);
   const who = held.length ? `${held.join(", ")} 출력에 ` : "";
   return (
-    <div className="mr-2 mb-2 ml-[228px] flex h-9 shrink-0 items-center gap-2.5 rounded-xl border border-line bg-panel px-3 text-fg-2">
+    <div style={{ marginLeft: side }} className="mr-2 mb-2 flex h-9 shrink-0 items-center gap-2.5 rounded-xl border border-line bg-panel px-3 text-fg-2">
       <span className={cx("size-2 rounded-full", playing ? "bg-blue" : "bg-warn")} />
       {playing
         ? `재생 중이에요: ${who}실시간 입력 대신 '${tel.player?.take ?? ""}'을(를) 보내고 있어요`
@@ -213,7 +306,7 @@ function ModeBand() {
   );
 }
 
-function Sidebar() {
+function Sidebar({ rail, onRail, onPalette }: { rail: boolean; onRail(): void; onPalette(): void }) {
   const { page, setPage, settings, scene, tel, info } = useApp();
   const logs = useLogs();
   const dev = settings ? summary(settings, tel) : null;
@@ -237,8 +330,31 @@ function Sidebar() {
       );
     return null;
   };
+  // 접었을 때는 문제가 있는 것만 점으로 알린다
+  const alert = (p: Page): string | null => {
+    if (p === "devices" && dev?.worst === "error") return "bg-err";
+    if (p === "devices" && dev?.worst === "waiting") return "bg-warn";
+    if (p === "logs" && logs.newErr) return "bg-err";
+    if (p === "logs" && logs.newWarn) return "bg-warn";
+    return null;
+  };
   const item = (n: (typeof NAV)[number]) => {
     const active = page === n.page;
+    if (rail) {
+      const dot = alert(n.page);
+      return (
+        <button
+          key={n.page}
+          onClick={() => setPage(n.page)}
+          title={`${n.label} (Ctrl+${n.key})`}
+          aria-label={n.label}
+          className={cx("relative flex size-8 items-center justify-center rounded-lg transition-colors duration-100", active ? "bg-selected text-fg" : "text-muted hover:bg-hover hover:text-fg-2")}
+        >
+          {n.icon}
+          {dot && <span className={cx("absolute top-1 right-1 size-1.5 rounded-full", dot)} />}
+        </button>
+      );
+    }
     return (
       <button
         key={n.page}
@@ -253,15 +369,41 @@ function Sidebar() {
     );
   };
   return (
-    <nav className="flex w-[228px] shrink-0 flex-col gap-px px-3 pt-1 pb-3">
+    <nav style={{ width: rail ? RAIL : SIDE }} className={cx("flex shrink-0 flex-col pt-1 pb-3", rail ? "items-center gap-1" : "gap-px px-3")}>
+      {/* 맨 위: 빠른 이동과 사이드바 접기. 설정 화면의 검색 칸과 같은 모양 */}
+      {rail ? (
+        <>
+          <IconButton label="사이드바 펴기 (Ctrl+B)" onClick={onRail} className="size-8 rounded-lg">
+            <PanelLeft size={16} />
+          </IconButton>
+          <IconButton label="빠른 이동 (Ctrl+K)" onClick={onPalette} className="mb-2 size-8 rounded-lg">
+            <Search size={16} />
+          </IconButton>
+        </>
+      ) : (
+        <div className="mb-2 flex items-center gap-1">
+          <button
+            onClick={onPalette}
+            title="화면, 액터, 장치, 동작을 이름으로 찾아가요"
+            className="flex h-7 min-w-0 flex-1 items-center gap-2 rounded-lg border border-line-strong bg-well pr-2 pl-2.5 text-left text-sm text-fg-4 shadow-low transition-colors duration-100 hover:text-fg-3"
+          >
+            <Search size={15} className="shrink-0 text-fg-3" />
+            <span className="flex-1 truncate">빠른 이동</span>
+            <span className="num text-xs">Ctrl K</span>
+          </button>
+          <IconButton label="사이드바 접기 (Ctrl+B)" onClick={onRail} className="size-7 rounded-lg">
+            <PanelLeft size={15} />
+          </IconButton>
+        </div>
+      )}
       {NAV.map(item)}
-      <div className="mt-auto flex flex-col gap-px">{NAV_BOTTOM.map(item)}</div>
-      <SidebarVersion version={info?.version} />
+      <div className={cx("mt-auto flex flex-col", rail ? "items-center gap-1" : "gap-px")}>{NAV_BOTTOM.map(item)}</div>
+      <SidebarVersion version={info?.version} rail={rail} />
     </nav>
   );
 }
 
-function StatusBar() {
+function StatusBar({ side }: { side: number }) {
   const { tel, settings, scene, setPage } = useApp();
   if (!settings || !scene) return null;
   const port = scene.actors[0]?.outputs[0]?.port ?? 39539;
@@ -275,7 +417,7 @@ function StatusBar() {
     </button>
   );
   return (
-    <footer className="flex h-8 shrink-0 items-center gap-0.5 pr-2 pl-[228px] text-xs text-muted">
+    <footer style={{ paddingLeft: side }} className="flex h-8 shrink-0 items-center gap-0.5 pr-2 text-xs text-muted">
       {cell(<><StatusDot health={out} /> 출력 → {settings.output.target_host}:{port}</>, "settings", "출력 설정")}
       {cell(<span className="num">{playing ? "테이크 재생 중" : `${Math.round(tel?.pps ?? 0)} pkt/s`}</span>, "monitor", "모니터")}
       {cell(<span className="num">액터 {live}/{scene.actors.length}</span>, "actors", "액터")}

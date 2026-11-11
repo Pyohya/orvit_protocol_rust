@@ -180,7 +180,8 @@ function tone(l: LogLine["level"]) {
 function Glyph({ level }: { level: LogLine["level"] }) {
   if (level === "error") return <StatusDot health="error" />;
   if (level === "warn") return <StatusDot health="stale" />;
-  return <span className="inline-block size-1 rounded-full bg-fg-4/60" />;
+  // 정보와 디버그 줄은 표시 없이 비워 둔다. 점은 경고와 오류에만
+  return <span className="inline-block size-1" />;
 }
 
 function LevelChip({ level, label, count, on, onClick }: { level: Level; label: string; count: number; on: boolean; onClick: () => void }) {

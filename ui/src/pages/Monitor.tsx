@@ -108,7 +108,7 @@ export default function Monitor() {
 
   return (
     <div className="flex min-h-0 flex-1 flex-col">
-      <PageHeader title="모니터" sub="들어오는 VMC를 분석하거나 테스트 신호를 보내요" />
+      <PageHeader title="모니터" />
 
       <div className="flex shrink-0 flex-wrap items-center gap-x-6 gap-y-3 px-6 py-4">
         <div className="flex items-center gap-2">

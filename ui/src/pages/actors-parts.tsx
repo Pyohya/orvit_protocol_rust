@@ -13,6 +13,11 @@ export function actorColor(scene: Scene | null, id: number, fallback = 0): strin
   return ACTOR_COLORS[(i >= 0 ? i : fallback) % ACTOR_COLORS.length];
 }
 
+// 액터 색 표시. 상태 점(동그라미)과 헷갈리지 않게 네모로 그린다
+export function Swatch({ color, className }: { color: string; className?: string }) {
+  return <span className={cx("inline-block size-2 shrink-0 rounded-[2.5px]", className)} style={{ background: color }} />;
+}
+
 // 바깥 클릭이나 Esc로 닫히는 메뉴. anchor 클릭은 무시해서 연 버튼으로 다시 닫을 수 있다
 export function Popover({
   onClose,

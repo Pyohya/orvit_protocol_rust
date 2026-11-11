@@ -15,7 +15,7 @@ import { ago } from "../lib/format";
 type Dialog = { kind: "new" } | { kind: "rename"; name: string } | { kind: "delete"; name: string } | null;
 
 export function Hub() {
-  const { account, scenes, lastScene, refreshScenes, requireLicense, openScene, info } = useApp();
+  const { scenes, lastScene, refreshScenes, requireLicense, openScene, info } = useApp();
   const [tab, setTab] = useState<"scenes" | "account">("scenes");
   const [query, setQuery] = useState("");
   const [selected, setSelected] = useState<string | null>(null);
@@ -60,7 +60,6 @@ export function Hub() {
                 </Button>
               </div>
               <div className="min-h-0 flex-1 overflow-y-auto">
-                <Greeting name={account.email?.split("@")[0]} count={scenes.length} last={lastScene} onOpenLast={() => lastScene && open(lastScene)} />
                 {scenes.length === 0 ? (
                   <Empty art={<StageArt className="mb-2" />} title="아직 씬이 없어요 (・ω・)">
                     씬은 액터, 입력 연결, 출력 포트를 묶은 작업 단위예요. 하나 만들면 바로 열려요.
@@ -74,8 +73,8 @@ export function Hub() {
                   <Empty title="검색에 맞는 씬이 없어요" />
                 ) : (
                   <div className="pb-40">
-                    <div className="flex h-9 items-center gap-4 border-y border-line px-6 text-xs font-medium text-fg-4">
-                      <span className="flex-1 pl-10">이름</span>
+                    <div className="flex h-9 items-center gap-4 border-b border-line px-6 text-xs font-medium text-fg-4">
+                      <span className="flex-1">이름</span>
                       <span className="w-36">포트</span>
                       <span className="w-24 text-right">수정</span>
                       <span className="w-[104px]" />
@@ -129,25 +128,6 @@ function NavItem({ icon, label, count, active, onClick }: { icon: React.ReactNod
 }
 
 // 목록 위 인사말
-function Greeting({ name, count, last, onOpenLast }: { name?: string; count: number; last: string | null; onOpenLast: () => void }) {
-  return (
-    <div className="flex items-end gap-4 px-6 pt-8 pb-6">
-      <div className="min-w-0 flex-1">
-        <div className="text-2xl font-semibold text-fg">{name ? `어서 와요, ${name} 님` : "Orvit에 온 걸 환영해요"}</div>
-        <div className="mt-1 text-desc">
-          {count > 0 ? `씬 ${count}개가 준비돼 있어요.` : "첫 씬을 만들면 바로 시작할 수 있어요."}
-          {!name && " 씬을 열거나 만들 때 로그인해요."}
-        </div>
-      </div>
-      {last && (
-        <Button variant="secondary" onClick={onOpenLast}>
-          최근 씬 열기 <span className="text-desc">{last}</span>
-        </Button>
-      )}
-    </div>
-  );
-}
-
 function SceneRow(p: {
   scene: SceneSummary;
   last: boolean;
@@ -171,7 +151,6 @@ function SceneRow(p: {
         p.selected ? "bg-selected" : "hover:bg-hover",
       )}
     >
-      <div className="flex size-6 shrink-0 items-center justify-center rounded-md bg-fill text-xs font-semibold text-fg-2 shadow-control">{s.name.slice(0, 1).toUpperCase()}</div>
       <div className="min-w-0 flex-1">
         <div className="flex items-center gap-2">
           <span className="truncate font-medium text-fg">{s.name}</span>
