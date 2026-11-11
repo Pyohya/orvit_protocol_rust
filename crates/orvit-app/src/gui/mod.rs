@@ -154,6 +154,7 @@ pub fn run(paths: AppPaths, logs: LogBuffer) -> anyhow::Result<()> {
             }
             // The ChingMu DLL's thread can only be stopped once, so it waits for exit.
             orvit_sources::chingmu::shutdown_dll();
+            crate::logging::flush();
             if code != 0 {
                 std::process::exit(code);
             }
@@ -205,6 +206,7 @@ fn watchdog(logs_dir: PathBuf) -> crossbeam_channel::Sender<()> {
         if let Err(crossbeam_channel::RecvTimeoutError::Timeout) = rx.recv_timeout(Duration::from_secs(30)) {
             tracing::error!("WebView2가 30초 안에 시작하지 않아 종료해요");
             error_box(&format!("{WEBVIEW_HINT}\n원인: WebView2가 30초 안에 시작하지 않았어요."), &logs_dir);
+            crate::logging::flush();
             std::process::exit(1);
         }
     });
@@ -224,13 +226,59 @@ fn error_box(detail: &str, logs_dir: &Path) {
         .show();
 }
 
+/// What to do about a main window that has been gone for `gone`.
+#[derive(Debug, PartialEq)]
+enum Orphan {
+    Wait,
+    /// Ask Tauri to exit the normal way.
+    AskExit,
+    /// The event loop didn't do it: stop the engine ourselves and end the process.
+    Force,
+}
+
+fn orphan_step(gone: Duration, asked: bool) -> Orphan {
+    if gone >= Duration::from_secs(20) {
+        Orphan::Force
+    } else if gone >= Duration::from_secs(3) && !asked {
+        Orphan::AskExit
+    } else {
+        Orphan::Wait
+    }
+}
+
 /// Ticks the runtime (debounced saves, player cleanup) and pushes telemetry to the UI.
 fn feed(app: tauri::AppHandle) {
     let mut last: Option<(Instant, u64)> = None;
     let mut pps = 0.0f32;
+    let mut gone: Option<Instant> = None;
+    let mut asked = false;
     loop {
         std::thread::sleep(Duration::from_millis(50));
         let state = app.state::<AppState>();
+        // No window but still running: the engine would keep the ports with nothing to
+        // stop it, and the next start would only say "already running".
+        if app.get_webview_window("main").is_some() {
+            gone = None;
+        } else {
+            match orphan_step(gone.get_or_insert_with(Instant::now).elapsed(), asked) {
+                Orphan::Wait => {}
+                Orphan::AskExit => {
+                    asked = true;
+                    app.exit(0);
+                }
+                Orphan::Force => {
+                    tracing::warn!("창이 닫혔는데 프로그램이 끝나지 않아서 직접 정리하고 종료해요");
+                    // waits here if the normal exit is still saving a take
+                    if let Some(rt) = state.rt.lock().take() {
+                        rt.close();
+                    }
+                    orvit_sources::chingmu::shutdown_dll();
+                    crate::logging::flush();
+                    std::process::exit(0);
+                }
+            }
+            continue;
+        }
         let snapshot = {
             let mut rt = state.rt.lock();
             rt.as_mut().map(|rt| {
@@ -382,7 +430,7 @@ async fn scene_close(s: State<'_, AppState>) -> Res<Option<SavedDto>> {
 
 #[tauri::command]
 fn scene_switch(s: State<'_, AppState>, name: String) -> Res<()> {
-    s.with_rt(|rt| rt.open_scene(&name))
+    s.with_rt(|rt| rt.open_scene(&name))?.map_err(|e| e.to_string())
 }
 
 #[derive(Serialize)]
@@ -453,7 +501,14 @@ fn saved(r: orvit_core::recording::session::SessionResult) -> SavedDto {
 
 #[tauri::command]
 async fn recording_stop(s: State<'_, AppState>) -> Res<Option<SavedDto>> {
-    s.with_rt(|rt| rt.stop_recording().map(saved))
+    // Wait outside the runtime lock: saving a long take takes a while, and the screen
+    // and every other command need the runtime meanwhile.
+    let rx = s.with_rt(|rt| rt.begin_stop_recording())?;
+    let res = crate::runtime::wait_saved(&rx);
+    if let Some(r) = &res {
+        let _ = s.with_rt(|rt| rt.last_recording = Some(r.clone()));
+    }
+    Ok(res.map(saved))
 }
 
 #[tauri::command]
@@ -595,4 +650,20 @@ fn test_signal_stop(s: State<'_, AppState>) {
 #[tauri::command]
 fn test_signal_running(s: State<'_, AppState>) -> bool {
     s.test.lock().is_some()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_process_without_its_window_ends_itself() {
+        let s = Duration::from_secs;
+        assert_eq!(orphan_step(s(1), false), Orphan::Wait);
+        assert_eq!(orphan_step(s(3), false), Orphan::AskExit);
+        // asked already: give the normal exit time (it may be saving a take)
+        assert_eq!(orphan_step(s(10), true), Orphan::Wait);
+        assert_eq!(orphan_step(s(20), true), Orphan::Force);
+        assert_eq!(orphan_step(s(60), false), Orphan::Force);
+    }
 }

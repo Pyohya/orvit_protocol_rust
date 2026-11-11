@@ -3,7 +3,7 @@
 앱이 켜져 있는 동안 `http://127.0.0.1:9989`에 HTTP API를 엽니다. 스크립트, `orvit status` 같은 원격 명령, AI 에이전트용 MCP 서버(`orvit mcp`)가 모두 이 API를 씁니다. 예전 앱의 에이전트 API(9989)를 새 앱 구조에 맞춰 옮긴 것입니다.
 
 - **GUI**: 앱을 켜면 바로 열립니다. 허브(씬을 열기 전)에서도 응답하고, 씬이 필요한 요청은 `409 NO_SCENE_OPEN`을 돌려줍니다. API로 씬을 열거나 설정을 바꾸면 화면도 따라 바뀝니다.
-- **headless**: `orvit headless`도 같은 API를 엽니다. API로 씬을 닫으면 프로세스는 계속 돌고 엔진만 멈춥니다.
+- **headless**: `orvit headless`도 같은 API를 엽니다. API로 씬을 닫으면 프로세스는 계속 돌고 엔진만 멈춥니다. 창과 마찬가지로 이 PC에서 로그인하고 라이선스를 등록해 둬야 씬이 열립니다(`orvit.exe`에서 한 번 해 두면 됩니다).
 - **설정**: 설정 > 로컬 API에서 켜고 끄거나 포트를 바꿉니다(`settings.json`의 `api.enabled`, `api.port`). 바꾸면 바로 다시 엽니다. 포트를 다른 프로그램이 쓰고 있으면 앱은 그대로 돌고, 설정 화면에 오류가 보입니다.
 
 ## 보안과 인증
@@ -29,7 +29,7 @@
 |---|---|---|
 | 400 | `VALIDATION_ERROR`, `INVALID_JSON`, `BAD_REQUEST`, `BAD_HOST`, `FIELD_UNKNOWN`, `INVALID_PATH`, `SCENE_INVALID`, `PLAYBACK_FAILED` | 요청 값이 잘못됨. 모르는 필드도 여기(오타가 조용히 무시되지 않게) |
 | 401 | `UNAUTHORIZED` | 토큰 없음 또는 틀림. `details.token_file`에 토큰 파일 경로 |
-| 403 | `BROWSER_ORIGIN_FORBIDDEN`, `LICENSE_REQUIRED` | 브라우저 요청, 또는 GUI에서 로그인/라이선스 없이 씬 열기 |
+| 403 | `BROWSER_ORIGIN_FORBIDDEN`, `LICENSE_REQUIRED` | 브라우저 요청, 또는 로그인/라이선스 없이 씬 열기 |
 | 404 | `NOT_FOUND`, `SCENE_NOT_FOUND`, `ACTOR_NOT_FOUND`, `SOURCE_NOT_FOUND`, `TAKE_NOT_FOUND`, `LOG_NOT_FOUND`, `FILE_NOT_FOUND` | 없음 |
 | 405 | `METHOD_NOT_ALLOWED` | `Allow` 헤더와 `details.allowed` |
 | 409 | `NO_SCENE_OPEN`, `ALREADY_EXISTS`, `SCENE_IN_USE`, `PORT_CONFLICT`, `REVISION_CONFLICT`, `ALREADY_RUNNING`, `NOT_RUNNING`, `BUSY`, `NO_ACTORS`, `PORT_IN_USE` | 지금 상태로는 할 수 없음 |
@@ -80,7 +80,7 @@
 | POST | `/v1/scenes/current/close` | `close_scene` | 씬을 닫고 엔진, 소스를 멈춤. 진행 중이던 녹화는 저장해서 `saved`로 돌려줌. GUI는 허브로 |
 | GET | `/v1/scenes/{name}` | `get_scene` | 씬 파일 내용 |
 | DELETE | `/v1/scenes/{name}` | `delete_scene` | 지우기. 열린 씬은 `409 SCENE_IN_USE` |
-| POST | `/v1/scenes/{name}/open` | `open_scene` | 열기. 이미 열린 씬이 있으면 엔진을 유지한 채 바꿈(`switched: true`). GUI는 로그인과 라이선스가 필요 |
+| POST | `/v1/scenes/{name}/open` | `open_scene` | 열기. 이미 열린 씬이 있으면 엔진을 유지한 채 바꿈(`switched: true`). 로그인과 라이선스가 필요 |
 | POST | `/v1/scenes/{name}/rename` | `rename_scene` | `{"new_name"}`. 열린 씬은 바꿀 수 없음 |
 | POST | `/v1/scenes/{name}/duplicate` | `duplicate_scene` | "이름 복사본"으로 복사 |
 
@@ -110,7 +110,7 @@
 |---|---|---|---|
 | GET | `/v1/recording` | `get_recording` | 녹화 상태, 마지막 저장 결과, 녹화 폴더 |
 | POST | `/v1/recording/start` | `start_recording` | `{"name"?, "actors"?, "fps"?}`. 이름을 비우면 씬 이름과 시각, 액터를 비우면 켜진 액터 전부, fps 기본은 설정값. 재생 중이면 `409 BUSY` |
-| POST | `/v1/recording/stop` | `stop_recording` | 멈추고 저장. `{"saved": {folder, files, errors}}` |
+| POST | `/v1/recording/stop` | `stop_recording` | 멈추고 저장. `{"saved": {folder, files, errors}}`. 긴 테이크는 압축이 끝날 때까지 응답이 늦게 오지만 그동안 송출은 계속됨 |
 | GET | `/v1/takes` | `list_takes` | 녹화 폴더의 테이크(멀티트랙 `.orvs`, 단일 `.orv`, 복구된 `.orv.raw`) |
 | POST | `/v1/takes/export` | `export_take` | `{"take", "format"?: "bvh"\|"fbx"\|"anim", "character"?, "mesh_path"?}`. 파일은 테이크 옆에 생깁니다 |
 | GET | `/v1/playback` | `get_playback` | 재생 상태(위치, 길이, 속도, 반복, 트랙) 또는 `null` |
@@ -264,5 +264,5 @@ curl -X POST -H "Authorization: Bearer <토큰>" -H "Content-Type: application/j
 | `PATCH /v1/recordings/manifest`, `GET /v1/recordings/curves` | 새 앱에 매니페스트 편집 기능이 없고, 커브는 화면 전용 명령(`take_curves`)입니다 |
 | `GET /v1/jobs*`, `POST /v1/jobs/{id}/cancel` | 작업 큐가 없어졌습니다(위 참고) |
 | `ORV_AGENT_API_PORT`, `ORV_AGENT_API_DISABLED`, `agent-api.json` | 설정의 `api.port`, `api.enabled`로 옮겼습니다. 예전 설정 가져오기는 `agent-api.json`을 옮기지 않습니다 |
-| 라이선스 게이트(`LICENSE_GATE`) | 새 앱은 씬을 열 때만 라이선스를 봅니다. GUI에서 API로 씬을 열 때 같은 확인을 하고(`403 LICENSE_REQUIRED`), headless는 예전처럼 확인하지 않습니다 |
+| 라이선스 게이트(`LICENSE_GATE`) | 새 앱은 씬을 열 때만 라이선스를 봅니다. API로 씬을 열 때도 같은 확인을 합니다(`403 LICENSE_REQUIRED`). headless도 확인합니다 |
 | MCP resources(`orvit://state` 등), `runDiagnostic` | 같은 내용을 도구(`get_state`, `run_self_test`, `capture_vmc`)로 부릅니다 |

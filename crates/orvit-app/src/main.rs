@@ -126,6 +126,7 @@ fn main() -> anyhow::Result<()> {
     let app = || {
         let paths = AppPaths::resolve(cli.data_dir.clone());
         let logs = logging::init(&paths.logs, cli.verbose);
+        logging::log_panics();
         tracing::info!("Orvit Protocol {} 시작, 데이터 폴더: {}", env!("CARGO_PKG_VERSION"), paths.data.display());
         (paths, logs)
     };
@@ -146,10 +147,20 @@ fn main() -> anyhow::Result<()> {
     let result = match cli.cmd {
         None => {
             let (paths, logs) = app();
+            if !single_instance(&paths.data) {
+                tracing::info!("이미 실행 중이라 이 창은 띄우지 않아요");
+                if !focus_running_window() {
+                    already_running_box();
+                }
+                return Ok(());
+            }
             gui::run(paths, logs)
         }
         Some(Cmd::Headless { ref scene }) => {
             let (paths, logs) = app();
+            if !single_instance(&paths.data) {
+                anyhow::bail!("이 데이터 폴더로 Orvit Protocol이 이미 실행 중이에요. 먼저 그쪽을 끝내 주세요.");
+            }
             headless(paths, logs, scene.clone())
         }
         Some(Cmd::Remote(cmd)) => {
@@ -288,7 +299,65 @@ fn main() -> anyhow::Result<()> {
     unsafe {
         windows_sys::Win32::Media::timeEndPeriod(1);
     }
+    logging::flush();
     result
+}
+
+/// 같은 데이터 폴더로 엔진을 둘 띄우면 같은 포트로 프레임이 두 번씩 나가고 입력 포트도 서로 뺏는다.
+/// 먼저 뜬 쪽이 있으면 false. 뮤텍스는 프로세스가 끝날 때까지 쥐고 있는다
+#[cfg(windows)]
+fn single_instance(data: &std::path::Path) -> bool {
+    use windows_sys::Win32::Foundation::{ERROR_ALREADY_EXISTS, GetLastError};
+    use windows_sys::Win32::System::Threading::CreateMutexW;
+    let full = std::fs::canonicalize(data).unwrap_or_else(|_| data.to_path_buf());
+    // FNV-1a
+    let key = full.to_string_lossy().to_lowercase().bytes().fold(0xcbf2_9ce4_8422_2325u64, |h, b| {
+        (h ^ b as u64).wrapping_mul(0x0000_0100_0000_01b3)
+    });
+    let name: Vec<u16> = format!("Local\\OrvitProtocol-{key:016x}").encode_utf16().chain(std::iter::once(0)).collect();
+    unsafe {
+        let handle = CreateMutexW(std::ptr::null(), 0, name.as_ptr());
+        !handle.is_null() && GetLastError() != ERROR_ALREADY_EXISTS
+    }
+}
+
+#[cfg(not(windows))]
+fn single_instance(_data: &std::path::Path) -> bool {
+    true
+}
+
+/// 이미 떠 있는 창을 앞으로. 창이 없으면(headless이거나 끝나는 중) false
+#[cfg(windows)]
+fn focus_running_window() -> bool {
+    use windows_sys::Win32::UI::WindowsAndMessaging::{FindWindowW, IsIconic, SW_RESTORE, SetForegroundWindow, ShowWindow};
+    let title: Vec<u16> = "Orvit Protocol".encode_utf16().chain(std::iter::once(0)).collect();
+    unsafe {
+        let hwnd = FindWindowW(std::ptr::null(), title.as_ptr());
+        if hwnd.is_null() {
+            return false;
+        }
+        if IsIconic(hwnd) != 0 {
+            ShowWindow(hwnd, SW_RESTORE);
+        }
+        SetForegroundWindow(hwnd);
+        true
+    }
+}
+
+#[cfg(not(windows))]
+fn focus_running_window() -> bool {
+    false
+}
+
+fn already_running_box() {
+    rfd::MessageDialog::new()
+        .set_level(rfd::MessageLevel::Info)
+        .set_title("Orvit Protocol")
+        .set_description(
+            "Orvit Protocol이 이미 실행 중이에요.\n\n창이 안 보이면 방금 닫은 프로그램이 녹화를 저장하는 중일 수 있어요. 잠시 뒤에 다시 실행해 주세요.",
+        )
+        .set_buttons(rfd::MessageButtons::Ok)
+        .show();
 }
 
 /// Codex CLI처럼 명령 끝에 한 줄. 앱이 저장해 둔 확인 결과만 본다.
@@ -308,15 +377,41 @@ fn ctrlc_flag() -> Arc<AtomicBool> {
 }
 
 fn headless(paths: AppPaths, logs: orvit_core::logbuf::LogBuffer, scene: Option<String>) -> anyhow::Result<()> {
-    let mut rt = Runtime::new(paths.clone())?;
-    if let Some(s) = scene {
-        rt.open_scene(&s);
-    }
+    // 창과 같은 규칙: 로그인하고 이 PC에 라이선스를 등록해야 씬을 연다. 열린 씬은 멈추지 않는다
+    let account = account::Accounts::open(&paths);
+    let rt = match account.require() {
+        Ok(()) => {
+            let mut rt = Runtime::new(paths.clone())?;
+            if let Some(s) = scene {
+                // 이름을 잘못 적었으면 빈 씬으로 도는 대신 여기서 끝낸다
+                if let Err(e) = rt.open_scene(&s) {
+                    rt.shutdown();
+                    return Err(e);
+                }
+            }
+            Some(rt)
+        }
+        Err(e) if scene.is_some() => anyhow::bail!(
+            "씬을 열 수 없어요: {e}\norvit.exe를 실행해서 로그인하고 라이선스를 등록한 뒤 다시 해 주세요."
+        ),
+        Err(e) => {
+            tracing::warn!("씬을 열지 않고 시작해요: {e} (orvit.exe에서 로그인하고 라이선스를 등록해 주세요)");
+            None
+        }
+    };
+    // 켜 둔 동안 임대를 새로 받는다
+    account.spawn(|_| {});
     let stop = ctrlc_flag();
-    tracing::info!("창 없이 실행 중이에요 (씬: {}). 멈추려면 Ctrl+C를 누르세요", rt.scene_name().unwrap_or("없음"));
+    tracing::info!(
+        "창 없이 실행 중이에요 (씬: {}). 멈추려면 Ctrl+C를 누르세요",
+        rt.as_ref().and_then(|rt| rt.scene_name()).unwrap_or("없음")
+    );
     // 로컬 API로 씬을 닫고 다시 열 수 있어서 런타임은 호스트가 갖는다
-    let api_cfg = rt.settings().api.clone();
-    let host = Arc::new(api::HeadlessHost::new(paths, logs, Some(rt)));
+    let api_cfg = match &rt {
+        Some(rt) => rt.settings().api.clone(),
+        None => orvit_core::config::load_json::<orvit_core::config::Settings>(&paths.settings).unwrap_or_default().api,
+    };
+    let host = Arc::new(api::HeadlessHost::licensed(paths, logs, rt, account));
     let server = api::ApiServer::start(host.clone(), &api_cfg);
     let mut tick = 0u32;
     while !stop.load(Ordering::Relaxed) {

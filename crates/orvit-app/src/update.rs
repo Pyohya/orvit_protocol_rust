@@ -35,6 +35,16 @@ impl Release {
         self.download_url = self.download_url.map(|u| absolute(feed, &u));
         self
     }
+
+    /// 화면의 "받기"와 "릴리스 노트"는 이 주소를 Windows에 넘겨 연다. 웹 주소가 아니면(파일 경로,
+    /// 네트워크 공유) 프로그램이 실행될 수 있어서 받지 않는다
+    fn checked(self) -> Result<Self, String> {
+        let web = |u: &str| u.starts_with("https://") || u.starts_with("http://");
+        if !web(&self.url) || self.download_url.as_deref().is_some_and(|u| !web(u)) {
+            return Err("릴리스 정보의 주소가 웹 주소가 아니에요".into());
+        }
+        Ok(self)
+    }
 }
 
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
@@ -71,7 +81,8 @@ pub struct Updater {
 impl Updater {
     pub fn new(data: &Path, settings_file: &Path) -> Arc<Self> {
         let file = data.join(FILE);
-        let cache = config::load_json::<Cache>(&file).unwrap_or_default();
+        let mut cache = config::load_json::<Cache>(&file).unwrap_or_default();
+        cache.latest = cache.latest.and_then(|r| r.checked().ok());
         Arc::new(Self { file, settings_file: settings_file.to_path_buf(), cache: Mutex::new(cache), checking: AtomicBool::new(false) })
     }
 
@@ -172,7 +183,7 @@ fn feed_url(saved: &str) -> String {
 fn fetch(feed: &str) -> Result<Release, String> {
     let res = crate::net::get(feed, &[("Accept", "application/vnd.github+json, application/json")], Duration::from_secs(10))?;
     match res.status {
-        200 => parse_release(&res.body).map(|r| r.resolve(feed)),
+        200 => parse_release(&res.body).and_then(|r| r.resolve(feed).checked()),
         404 => Err("릴리스를 찾지 못했어요 (404)".into()),
         403 | 429 => Err(format!("잠시 뒤에 다시 확인해 주세요 ({})", res.status)),
         s => Err(format!("업데이트 서버가 {s}을(를) 돌려줬어요")),
@@ -282,6 +293,21 @@ mod tests {
         assert_eq!(r.published_at.as_deref(), Some("2026-11-01"));
         assert!(newer(&r.version, "1.0.1"));
         assert!(!newer(&r.version, "1.0.2"));
+    }
+
+    /// "받기"는 이 주소를 Windows에 그대로 넘겨 연다. 웹 주소가 아니면(실행 파일 경로, 네트워크 공유)
+    /// 프로그램이 실행될 수 있으니 릴리스로 받아들이지 않는다.
+    #[test]
+    fn only_web_addresses_are_offered() {
+        let feed = "https://orvit-protocol-web.vercel.app/latest.json";
+        for bad in ["C:/Windows/System32/calc.exe", "file:///C:/Windows/System32/calc.exe", "calc.exe", "//evil.example/x.msi"] {
+            let body = format!(r#"{{"version":"9.9.9","url":"/download","download_url":"{bad}"}}"#);
+            assert!(parse_release(&body).and_then(|r| r.resolve(feed).checked()).is_err(), "download {bad}");
+            let body = format!(r#"{{"version":"9.9.9","url":"{bad}"}}"#);
+            assert!(parse_release(&body).and_then(|r| r.resolve(feed).checked()).is_err(), "page {bad}");
+        }
+        let ok = parse_release(r#"{"version":"9.9.9","url":"/download","download_url":"/download/x.msi"}"#).unwrap();
+        assert!(ok.resolve(feed).checked().is_ok());
     }
 
     #[test]

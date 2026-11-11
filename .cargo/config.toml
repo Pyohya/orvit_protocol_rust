@@ -1,0 +1,4 @@
+# VC++ 런타임을 orvit.exe에 넣는다. 안 넣으면 Visual C++ 재배포 패키지가 없는 PC에서
+# "VCRUNTIME140.dll을 찾을 수 없습니다"로 실행이 안 된다
+[target.x86_64-pc-windows-msvc]
+rustflags = ["-C", "target-feature=+crt-static"]

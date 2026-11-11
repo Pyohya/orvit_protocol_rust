@@ -377,7 +377,14 @@ impl Accounts {
             // JWT가 막 만료됐을 수 있다. 새로 받아서 한 번만 다시
             Err(Error::Unauthorized(_)) => {
                 *self.jwt.lock() = None;
-                f(&self.jwt()?)
+                // 로그인이 정말 끝났으면 여기 jwt()에서 Unauthorized가 난다. 로그인 서버가 방금 내준
+                // JWT를 라이선스 서버가 또 거절하면 그쪽 확인이 고장 난 것이라, 연결이 안 된 것으로 본다
+                match f(&self.jwt()?) {
+                    Err(Error::Unauthorized(m)) => {
+                        Err(Error::Offline(format!("라이선스 서버가 로그인을 확인하지 못했어요: {m}")))
+                    }
+                    r => r,
+                }
             }
             r => r,
         }
@@ -430,7 +437,16 @@ impl Accounts {
                     "not_activated" => {
                         Some("다른 곳에서 이 PC의 라이선스 등록을 해제했어요. 다시 등록해 주세요.".to_string())
                     }
-                    _ => Some(message),
+                    "license_revoked" | "license_suspended" | "license_expired" => Some(message),
+                    // 그 밖의 거절(없는 주소, 읽지 못한 요청)은 라이선스가 어떻다는 답이 아니다.
+                    // 홈페이지를 잘못 배포한 것일 수 있으니 받아 둔 임대는 그대로 둔다
+                    _ => {
+                        tracing::warn!(
+                            "라이선스 서버가 확인을 처리하지 못했어요. 받아 둔 라이선스로 계속 써요: {message} ({code})"
+                        );
+                        self.edit_if(&user, |a| a.offline = Some(message));
+                        return self.status();
+                    }
                 };
                 if let Some(p) = &problem {
                     tracing::warn!("라이선스를 더 쓸 수 없어요: {p}");

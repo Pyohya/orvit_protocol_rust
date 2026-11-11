@@ -52,7 +52,18 @@ pub fn request(method: &str, url: &str, headers: &[(&str, &str)], body: Option<&
         None => (authority, if secure { 443 } else { 80 }),
     };
     let ms = timeout.as_millis().min(i32::MAX as u128) as i32;
-    let last_error = |what: &str| format!("{what} 실패 (WinHTTP {})", std::io::Error::last_os_error());
+    // WinHTTP 오류는 Windows가 문구를 못 찾아서 번호만 나온다. 자주 보는 것만 풀어 쓴다
+    let last_error = |what: &str| {
+        let code = std::io::Error::last_os_error().raw_os_error().unwrap_or(0);
+        let why = match code {
+            12002 => "시간 안에 응답이 없어요",
+            12007 => "서버 주소를 찾지 못했어요",
+            12029 | 12030 => "서버에 연결하지 못했어요",
+            12175 => "보안 연결(TLS)에 실패했어요. PC 시계가 맞는지 확인해 주세요",
+            _ => "",
+        };
+        if why.is_empty() { format!("{what} 실패 (WinHTTP {code})") } else { format!("{why} (WinHTTP {code})") }
+    };
 
     unsafe {
         let agent = wide(concat!("Orvit-Protocol/", env!("CARGO_PKG_VERSION")));

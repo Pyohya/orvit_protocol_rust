@@ -90,6 +90,33 @@ impl Drop for Env {
     }
 }
 
+/// `orvit headless`도 창처럼 로그인과 라이선스가 있어야 씬을 연다
+#[test]
+fn headless_needs_a_licence_to_open_a_scene() {
+    let n = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_nanos();
+    let dir = std::env::temp_dir().join(format!("orvit-api-lic-{n}"));
+    let paths = AppPaths::resolve(Some(dir.clone()));
+    let mut s = Settings::default();
+    s.api.port = 0;
+    config::save_json(&paths.settings, &s).unwrap();
+    crate::scenes::create(&paths, "Live").unwrap();
+    // 새 데이터 폴더라 로그인한 적이 없다
+    let account = crate::account::Accounts::open(&paths);
+    let host = Arc::new(HeadlessHost::licensed(paths, LogBuffer::new(50), None, account));
+    let server = ApiServer::start(host.clone(), &s.api);
+    let st = server.status();
+    let token = std::fs::read_to_string(&st.token_file).unwrap().trim().to_string();
+    let client = Client::for_port(st.port, token);
+    let env = client
+        .call("POST", "/v1/scenes/Live/open", &[], None, Duration::from_secs(10))
+        .unwrap_or_else(|e| panic!("{}", e.message()));
+    assert_eq!(env["ok"], false, "{env}");
+    assert_eq!(env["error"]["code"], "LICENSE_REQUIRED");
+    assert!(host.runtime().is_none());
+    server.stop();
+    let _ = std::fs::remove_dir_all(dir);
+}
+
 #[test]
 fn auth_host_origin_and_routing() {
     let e = Env::new();

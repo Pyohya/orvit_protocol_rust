@@ -52,8 +52,10 @@ impl Runtime {
         let scene =
             state.last_scene.filter(|n| paths.scene_file(n).exists()).or_else(|| paths.list_scenes().first().cloned());
         let mut rt = Self::start(paths)?;
-        if let Some(name) = scene {
-            rt.open_scene(&name);
+        if let Some(name) = scene
+            && let Err(e) = rt.open_scene(&name)
+        {
+            tracing::error!("{e}");
         }
         rt.apply();
         Ok(rt)
@@ -62,7 +64,7 @@ impl Runtime {
     /// Starts with `scene` open, for the GUI after the hub.
     pub fn open(paths: AppPaths, scene: &str) -> anyhow::Result<Self> {
         let mut rt = Self::start(paths)?;
-        rt.open_scene(scene);
+        rt.open_scene(scene)?;
         rt.apply();
         Ok(rt)
     }
@@ -183,22 +185,26 @@ impl Runtime {
         }
     }
 
-    pub fn open_scene(&mut self, name: &str) {
+    /// Switches to the scene `name`. On an error the scene that was open stays open: a
+    /// name that doesn't exist or a file that can't be read must not turn into an empty
+    /// scene that sends nothing.
+    pub fn open_scene(&mut self, name: &str) -> anyhow::Result<()> {
         self.flush();
         let path = self.paths.scene_file(name);
-        match config::load_json::<Scene>(&path) {
-            Ok(mut s) => {
-                if s.name.trim().is_empty() {
-                    s.name = name.to_string();
-                }
-                self.scene = s;
-                self.scene_name = Some(name.to_string());
-                self.save_state();
-                tracing::info!("씬 '{name}'을(를) 열었어요");
-                self.apply();
-            }
-            Err(e) => tracing::error!("{e}"),
+        if !path.is_file() {
+            anyhow::bail!("'{name}' 씬이 없어요.");
         }
+        let mut s: Scene =
+            config::load_json(&path).map_err(|e| anyhow::anyhow!("'{name}' 씬 파일을 읽지 못했어요: {e}"))?;
+        if s.name.trim().is_empty() {
+            s.name = name.to_string();
+        }
+        self.scene = s;
+        self.scene_name = Some(name.to_string());
+        self.save_state();
+        tracing::info!("씬 '{name}'을(를) 열었어요");
+        self.apply();
+        Ok(())
     }
 
     pub fn import_legacy(&mut self, dir: &Path) -> Vec<String> {
@@ -226,8 +232,10 @@ impl Runtime {
                 }
             }
         }
-        if let Some(n) = first {
-            self.open_scene(&n);
+        if let Some(n) = first
+            && let Err(e) = self.open_scene(&n)
+        {
+            notes.push(e.to_string());
         }
         self.apply();
         notes
@@ -359,12 +367,21 @@ impl Runtime {
         Ok(())
     }
 
+    /// Stops recording and waits until the take is on disk. Holds the runtime the whole
+    /// time, so callers that can let go of it use [`Runtime::begin_stop_recording`].
     pub fn stop_recording(&mut self) -> Option<SessionResult> {
-        let (tx, rx) = crossbeam_channel::bounded(1);
-        self.engine.send(Command::StopRecording(Some(tx)));
-        let res = rx.recv_timeout(Duration::from_secs(30)).ok();
+        let res = wait_saved(&self.begin_stop_recording());
         self.last_recording = res.clone();
         res
+    }
+
+    /// Stops recording now; the result arrives once the take is written and compressed,
+    /// which takes a while for a long take. The channel closes with nothing in it when
+    /// no recording was running.
+    pub fn begin_stop_recording(&self) -> crossbeam_channel::Receiver<SessionResult> {
+        let (tx, rx) = crossbeam_channel::bounded(1);
+        self.engine.send(Command::StopRecording(Some(tx)));
+        rx
     }
 
     /// Output addresses for a recorded performer: the scene's actor with that id, else
@@ -477,6 +494,12 @@ impl Runtime {
     }
 }
 
+/// Waits for a take to be saved. The files are finished either way; a timeout only
+/// loses the report.
+pub fn wait_saved(rx: &crossbeam_channel::Receiver<SessionResult>) -> Option<SessionResult> {
+    rx.recv_timeout(Duration::from_secs(600)).ok()
+}
+
 fn restart<C: Clone + PartialEq>(
     slot: &mut Option<(C, SourceHandle)>,
     want: Option<C>,
@@ -511,6 +534,29 @@ mod tests {
             assert_eq!(rt.scene_name(), Some(name));
             assert!(rt.close().is_none());
         }
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    /// A scene that isn't there, or whose file is damaged, is an error, not an empty scene.
+    #[test]
+    fn a_missing_or_broken_scene_does_not_open_empty() {
+        let n = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_nanos();
+        let dir = std::env::temp_dir().join(format!("orvit-runtime-bad-{n}"));
+        let paths = AppPaths::resolve(Some(dir.clone()));
+        crate::scenes::create(&paths, "공연").unwrap();
+        std::fs::write(paths.scene_file("깨짐"), "{ \"name\": \"깨짐\", \"actors\": [ {").unwrap();
+
+        assert!(Runtime::open(paths.clone(), "없는씬").is_err());
+        assert!(!paths.scene_file("없는씬").exists(), "no file appears for a name that was never created");
+        let e = Runtime::open(paths.clone(), "깨짐").err().expect("a damaged file is an error").to_string();
+        assert!(e.contains("깨짐"), "{e}");
+
+        // switching to a bad scene keeps the one that is open
+        let mut rt = Runtime::open(paths.clone(), "공연").unwrap();
+        assert!(rt.open_scene("깨짐").is_err());
+        assert!(rt.open_scene("없는씬").is_err());
+        assert_eq!(rt.scene_name(), Some("공연"));
+        rt.close();
         let _ = std::fs::remove_dir_all(dir);
     }
 

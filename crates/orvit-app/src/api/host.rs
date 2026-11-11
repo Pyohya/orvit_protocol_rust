@@ -62,11 +62,25 @@ pub struct HeadlessHost {
     logs: LogBuffer,
     rt: Mutex<Option<Runtime>>,
     playing: Mutex<Option<PathBuf>>,
+    /// 씬을 열기 전에 확인할 계정. 테스트는 계정이 없어서 None(확인 안 함)
+    account: Option<std::sync::Arc<Accounts>>,
 }
 
 impl HeadlessHost {
+    /// 라이선스 확인 없이. 테스트용
+    #[cfg(test)]
     pub fn new(paths: AppPaths, logs: LogBuffer, rt: Option<Runtime>) -> Self {
-        Self { paths, logs, rt: Mutex::new(rt), playing: Mutex::new(None) }
+        Self { paths, logs, rt: Mutex::new(rt), playing: Mutex::new(None), account: None }
+    }
+
+    /// 창과 같은 규칙: 로그인하고 이 PC에 라이선스를 등록해야 씬을 연다
+    pub fn licensed(
+        paths: AppPaths,
+        logs: LogBuffer,
+        rt: Option<Runtime>,
+        account: std::sync::Arc<Accounts>,
+    ) -> Self {
+        Self { paths, logs, rt: Mutex::new(rt), playing: Mutex::new(None), account: Some(account) }
     }
 }
 
@@ -91,13 +105,18 @@ impl Host for HeadlessHost {
         self.playing.lock()
     }
 
-    // headless는 원래 라이선스를 확인하지 않는다
     fn may_open(&self) -> Result<(), String> {
-        Ok(())
+        match &self.account {
+            Some(a) => a.require(),
+            None => Ok(()),
+        }
     }
 
     fn account(&self) -> Value {
-        account_json(&Accounts::open(&self.paths).status())
+        match &self.account {
+            Some(a) => account_json(&a.status()),
+            None => account_json(&Accounts::open(&self.paths).status()),
+        }
     }
 
     fn changed(&self, change: Change) {

@@ -35,7 +35,8 @@ pub fn status() -> PathStatus {
 
 pub fn install() -> Result<PathStatus, String> {
     let dir = exe_dir().ok_or("실행 파일 위치를 알 수 없어요")?;
-    let user = read_user_path().unwrap_or_default();
+    // 못 읽은 걸 빈 PATH로 보고 쓰면 사용자의 PATH가 통째로 날아간다
+    let user = read_user_path()?;
     if !user.split(';').any(|p| same_dir(&expand(p), &dir)) {
         let mut parts: Vec<&str> = user.split(';').filter(|p| !p.trim().is_empty()).collect();
         let d = dir.display().to_string();
@@ -48,7 +49,7 @@ pub fn install() -> Result<PathStatus, String> {
 
 pub fn uninstall() -> Result<PathStatus, String> {
     let dir = exe_dir().ok_or("실행 파일 위치를 알 수 없어요")?;
-    let user = read_user_path().unwrap_or_default();
+    let user = read_user_path()?;
     let kept: Vec<&str> = user.split(';').filter(|p| !p.trim().is_empty() && !same_dir(&expand(p), &dir)).collect();
     if kept.len() != user.split(';').filter(|p| !p.trim().is_empty()).count() {
         write_user_path(&kept.join(";"))?;
@@ -101,7 +102,11 @@ fn read_user_path() -> Result<String, String> {
         if r != 0 {
             RegCloseKey(key);
             // 값이 아직 없으면 빈 PATH
-            return Ok(String::new());
+            return if r == windows_sys::Win32::Foundation::ERROR_FILE_NOT_FOUND {
+                Ok(String::new())
+            } else {
+                Err("사용자 PATH를 읽지 못했어요".into())
+            };
         }
         let mut buf = vec![0u16; size as usize / 2 + 1];
         let r = RegQueryValueExW(key, name.as_ptr(), std::ptr::null(), &mut ty, buf.as_mut_ptr() as *mut u8, &mut size);

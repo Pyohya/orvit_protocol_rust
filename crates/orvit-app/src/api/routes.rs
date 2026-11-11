@@ -156,7 +156,8 @@ pub static ROUTES: &[Route] = &[
     r("get_recording", "GET", "/v1/recording", Get, "녹화 상태와 마지막으로 저장한 결과예요.", none, get_recording),
     r("start_recording", "POST", "/v1/recording/start", Write, "녹화를 시작해요. actors를 비우면 켜진 액터 전부예요.", record_input, start_recording),
     Route {
-        timeout: 60,
+        // 긴 테이크는 압축에 시간이 걸린다 (runtime::wait_saved와 같은 한도)
+        timeout: 600,
         ..r("stop_recording", "POST", "/v1/recording/stop", Write, "녹화를 멈추고 저장해요.", none, stop_recording)
     },
     // 테이크
@@ -903,7 +904,7 @@ fn open_scene(ctx: &Ctx, req: &Req) -> R {
         let mut g = ctx.host.runtime();
         match g.as_mut() {
             Some(rt) => {
-                rt.open_scene(&name);
+                rt.open_scene(&name).map_err(|e| ApiError::internal(format!("씬을 열지 못했어요: {e}")))?;
                 true
             }
             None => {
@@ -1219,15 +1220,19 @@ fn start_recording(ctx: &Ctx, req: &Req) -> R {
 }
 
 fn stop_recording(ctx: &Ctx, _: &Req) -> R {
-    rt(ctx, |rt| {
+    let rx = rt(ctx, |rt| {
         if !rt.telemetry().read().recording.active {
             return Err(ApiError::conflict("NOT_RUNNING", "녹화 중이 아니에요."));
         }
-        let saved = rt
-            .stop_recording()
-            .ok_or_else(|| ApiError::internal("녹화 결과를 받지 못했어요. 로그를 확인해 주세요."))?;
-        Ok(json!({ "saved": saved_dto(saved) }))
-    })
+        Ok(rt.begin_stop_recording())
+    })?;
+    // 긴 테이크는 저장에 시간이 걸린다. 그동안 런타임을 잡고 있으면 화면과 다른 요청이 멈춘다
+    let saved = crate::runtime::wait_saved(&rx)
+        .ok_or_else(|| ApiError::internal("녹화 결과를 받지 못했어요. 로그를 확인해 주세요."))?;
+    if let Some(rt) = ctx.host.runtime().as_mut() {
+        rt.last_recording = Some(saved.clone());
+    }
+    Ok(json!({ "saved": saved_dto(saved) }))
 }
 
 // ---------------------------------------------------------------------------------------

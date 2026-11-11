@@ -23,6 +23,8 @@ struct World {
     verify_required: bool,
     verified: bool,
     codes_sent: u32,
+    /// 라이선스 API가 check-in에 이 오류로 답한다 (서버 쪽 실수 흉내)
+    check_in_error: Option<Error>,
 }
 
 struct Fake {
@@ -148,6 +150,9 @@ impl Remote for Fake {
     fn check_in(&self, _: &str, m: &Machine) -> Result<Granted, Error> {
         self.up()?;
         let w = self.world.lock();
+        if let Some(e) = &w.check_in_error {
+            return Err(e.clone());
+        }
         if w.revoked {
             return Err(Error::Rejected {
                 code: "license_revoked".into(), message: "취소된 라이선스예요.".into()
@@ -295,6 +300,39 @@ fn only_a_clear_answer_from_the_server_drops_the_lease() {
     assert_eq!(r.acc.require().unwrap_err(), "취소된 라이선스예요.");
     // 무슨 라이선스였는지는 남는다
     assert!(st.license.is_some());
+}
+
+/// 홈페이지를 잘못 배포해서 주소가 없어지거나(404 not_found) 요청을 못 읽는(400) 건 라이선스 취소가 아니다
+#[test]
+fn a_server_mistake_does_not_drop_the_lease() {
+    for code in ["not_found", "bad_request", "bad_machine", "something_new"] {
+        let r = Rig::new(&format!("mistake-{code}"));
+        r.activated();
+        r.world.lock().check_in_error =
+            Some(Error::Rejected { code: code.into(), message: "없는 주소예요.".into() });
+        let st = r.acc.check_in();
+        assert!(st.licensed, "{code}: still licensed");
+        assert!(st.license.is_some() && st.problem.is_none(), "{code}: {:?}", st.problem);
+        assert!(st.offline.is_some(), "{code}: shown as not confirmed");
+        r.acc.require().unwrap();
+        // 서버가 돌아오면 평소대로
+        r.world.lock().check_in_error = None;
+        let st = r.acc.check_in();
+        assert!(st.licensed && st.offline.is_none());
+    }
+}
+
+/// 로그인이 정말 끝났으면 JWT를 받는 단계에서 걸린다 (an_expired_session_signs_out)
+#[test]
+fn the_licence_api_refusing_a_fresh_token_is_not_a_sign_out() {
+    let r = Rig::new("api-401");
+    r.activated();
+    r.world.lock().check_in_error = Some(Error::Unauthorized("로그인이 필요해요.".into()));
+    let st = r.acc.check_in();
+    assert_eq!(st.email.as_deref(), Some("a@example.com"), "still signed in");
+    assert!(st.licensed);
+    assert!(st.offline.is_some());
+    r.acc.require().unwrap();
 }
 
 #[test]

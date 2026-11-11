@@ -244,8 +244,15 @@ fn accept_loop(ctx: Arc<Ctx>, listener: TcpListener, stop: Arc<AtomicBool>) {
         ctx.connections.fetch_add(1, Ordering::Relaxed);
         let (c, s) = (ctx.clone(), stop.clone());
         let spawned = std::thread::Builder::new().name("orvit-api-conn".into()).spawn(move || {
+            // 핸들러가 패닉해도 연결 수는 줄어야 한다. 안 그러면 32번 뒤에는 API가 모두 거절한다
+            struct Done<'a>(&'a AtomicUsize);
+            impl Drop for Done<'_> {
+                fn drop(&mut self) {
+                    self.0.fetch_sub(1, Ordering::Relaxed);
+                }
+            }
+            let _done = Done(&c.connections);
             handle(&c, stream, &s);
-            c.connections.fetch_sub(1, Ordering::Relaxed);
         });
         if spawned.is_err() {
             ctx.connections.fetch_sub(1, Ordering::Relaxed);
